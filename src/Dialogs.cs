@@ -71,7 +71,12 @@ namespace SmartClipboard
             header.Paint += PaintHeader;
             header.MouseDown += (o, e) =>
             {
-                if (e.Button == MouseButtons.Left && e.Clicks == 2) ToggleEnlarge();
+                if (e.Button != MouseButtons.Left) return;
+                if (EdgeHitAtClient(e.Location) != Native.HTCLIENT) return;
+                if (e.Clicks == 2) { ToggleEnlarge(); return; }
+                enlarged = false;
+                Native.ReleaseCapture();
+                Native.SendMessage(Handle, 0x00A1, (IntPtr)Native.HTCAPTION, IntPtr.Zero);
             };
             btnClose = new GlyphButton(Glyphs.Close);
             btnClose.Click += (o, e) => Close();
@@ -117,6 +122,7 @@ namespace SmartClipboard
             Controls.Add(sidebar);
             Controls.Add(footer);
             Controls.Add(header);
+            foreach (Control edgeCtrl in new Control[] { header, sidebar, footer, scrollPane }) EnableEdgeResize(edgeCtrl);
 
             BuildSidebar();
             SelectTab(0);
@@ -176,10 +182,8 @@ namespace SmartClipboard
             base.WndProc(ref m);
         }
 
-        int HitTestNonClient(IntPtr lParam)
+        int EdgeHitAtClient(Point p)
         {
-            long lp = lParam.ToInt64();
-            var p = PointToClient(new Point((short)(lp & 0xFFFF), (short)((lp >> 16) & 0xFFFF)));
             int g = S(6);
             bool l = p.X < g, r = p.X >= ClientSize.Width - g, t = p.Y < g, b = p.Y >= ClientSize.Height - g;
             if (t && l) return Native.HTTOPLEFT;
@@ -190,6 +194,41 @@ namespace SmartClipboard
             if (r) return Native.HTRIGHT;
             if (t) return Native.HTTOP;
             if (b) return Native.HTBOTTOM;
+            return Native.HTCLIENT;
+        }
+
+        void EnableEdgeResize(Control c)
+        {
+            c.MouseMove += (o, e) =>
+            {
+                Point p = PointToClient(c.PointToScreen(e.Location));
+                int ht = EdgeHitAtClient(p);
+                if (ht == Native.HTLEFT || ht == Native.HTRIGHT) c.Cursor = Cursors.SizeWE;
+                else if (ht == Native.HTTOP || ht == Native.HTBOTTOM) c.Cursor = Cursors.SizeNS;
+                else if (ht == Native.HTTOPLEFT || ht == Native.HTBOTTOMRIGHT) c.Cursor = Cursors.SizeNWSE;
+                else if (ht == Native.HTTOPRIGHT || ht == Native.HTBOTTOMLEFT) c.Cursor = Cursors.SizeNESW;
+                else if (c.Cursor != Cursors.Default && c != scrollPane) c.Cursor = Cursors.Default;
+            };
+            c.MouseDown += (o, e) =>
+            {
+                if (e.Button != MouseButtons.Left) return;
+                Point p = PointToClient(c.PointToScreen(e.Location));
+                int ht = EdgeHitAtClient(p);
+                if (ht != Native.HTCLIENT)
+                {
+                    enlarged = false;
+                    Native.ReleaseCapture();
+                    Native.SendMessage(Handle, 0x00A1, (IntPtr)ht, IntPtr.Zero);
+                }
+            };
+        }
+
+        int HitTestNonClient(IntPtr lParam)
+        {
+            long lp = lParam.ToInt64();
+            var p = PointToClient(new Point((short)(lp & 0xFFFF), (short)((lp >> 16) & 0xFFFF)));
+            int edge = EdgeHitAtClient(p);
+            if (edge != Native.HTCLIENT) return edge;
             if (p.Y < HeaderHeight && !btnClose.Bounds.Contains(p)) return Native.HTCAPTION;
             return Native.HTCLIENT;
         }
