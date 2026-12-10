@@ -55,8 +55,8 @@ namespace SmartClipboard
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             TopMost = true;
-            ClientSize = new Size(S(680), S(560));
-            MinimumSize = new Size(S(560), S(440));
+            ClientSize = new Size(S(730), S(580));
+            MinimumSize = new Size(S(640), S(460));
 
             sidebar = new Panel { Dock = DockStyle.Left, Width = S(178), Padding = new Padding(S(10), S(14), S(10), S(12)) };
             sidebar.Paint += (o, e) =>
@@ -65,27 +65,33 @@ namespace SmartClipboard
                     e.Graphics.DrawLine(p, sidebar.Width - 1, 0, sidebar.Width - 1, sidebar.Height);
             };
 
-            content = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(S(24), S(14), S(24), S(16)) };
+            content = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(S(24), S(14), S(24), S(18)) };
             table = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top };
-            table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 46));
-            table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 54));
+            table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
+            table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60));
             content.Controls.Add(table);
+            content.Resize += (o, e) => UpdateWrapWidths();
 
-            footer = new Panel { Dock = DockStyle.Bottom, Height = S(54), Padding = new Padding(S(16), S(10), S(18), S(10)) };
+            footer = new Panel { Dock = DockStyle.Bottom, Height = S(56), Padding = new Padding(S(16), S(10), S(18), S(10)) };
             footer.Paint += (o, e) =>
             {
                 using (var p = new Pen(Theme.Current.Border))
                     e.Graphics.DrawLine(p, 0, 0, footer.Width, 0);
             };
-            var footerFlow = new FlowLayoutPanel { Dock = DockStyle.Right, FlowDirection = FlowDirection.RightToLeft, AutoSize = true, WrapContents = false };
-            var done = MakeButton("Done", true);
-            done.Click += (o, e) => Close();
-            footerFlow.Controls.Add(done);
+            var footerLeft = new FlowLayoutPanel { Dock = DockStyle.Left, FlowDirection = FlowDirection.LeftToRight, AutoSize = true, WrapContents = false };
             var exitBtn = MakeButton("Exit app", false);
             exitBtn.Tag = "dangerbtn";
-            exitBtn.Dock = DockStyle.Left;
+            exitBtn.Margin = new Padding(0);
             exitBtn.Click += (o, e) => { Close(); if (exitApp != null) exitApp(); };
-            footer.Controls.Add(exitBtn);
+            footerLeft.Controls.Add(exitBtn);
+
+            var footerFlow = new FlowLayoutPanel { Dock = DockStyle.Right, FlowDirection = FlowDirection.RightToLeft, AutoSize = true, WrapContents = false };
+            var done = MakeButton("Done", true);
+            done.Margin = new Padding(0);
+            done.Click += (o, e) => Close();
+            footerFlow.Controls.Add(done);
+
+            footer.Controls.Add(footerLeft);
             footer.Controls.Add(footerFlow);
 
             Controls.Add(content);
@@ -154,7 +160,18 @@ namespace SmartClipboard
                 case 4: BuildData(); break;
             }
             table.ResumeLayout(true);
+            UpdateWrapWidths();
             content.AutoScrollPosition = new Point(0, 0);
+        }
+
+        void UpdateWrapWidths()
+        {
+            int maxW = Math.Max(S(260), content.ClientSize.Width - content.Padding.Horizontal - S(22));
+            foreach (Control c in table.Controls)
+            {
+                if (table.GetColumnSpan(c) == 2 && (c is Label || c is CheckBox))
+                    c.MaximumSize = new Size(maxW, 0);
+            }
         }
 
         void BuildAppearance()
@@ -167,8 +184,8 @@ namespace SmartClipboard
             Row("Accent color", accentPicker);
 
             var opRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, S(2), 0, S(2)) };
-            var opacity = new TrackBar { Minimum = 60, Maximum = 100, TickFrequency = 10, SmallChange = 5, LargeChange = 10, Value = Math.Max(60, Math.Min(100, s.Opacity)), Width = S(180), AutoSize = false, Height = S(30) };
-            opacityLabel = new Label { Text = opacity.Value + "%", AutoSize = true, Tag = "sub", Margin = new Padding(S(6), S(6), 0, 0) };
+            var opacity = new TrackBar { Minimum = 60, Maximum = 100, TickFrequency = 10, SmallChange = 5, LargeChange = 10, Value = Math.Max(60, Math.Min(100, s.Opacity)), Width = S(188), AutoSize = false, Height = S(38), Margin = new Padding(0, S(2), 0, 0) };
+            opacityLabel = new Label { Text = opacity.Value + "%", AutoSize = true, Tag = "sub", Margin = new Padding(S(8), S(8), 0, 0) };
             opacity.ValueChanged += (o, e) => { s.Opacity = opacity.Value; if (opacityLabel != null) opacityLabel.Text = opacity.Value + "%"; Changed(false); };
             opRow.Controls.Add(opacity);
             opRow.Controls.Add(opacityLabel);
@@ -283,7 +300,7 @@ namespace SmartClipboard
             Span(statsLabel);
             UpdateStats();
 
-            var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = new Padding(0, S(4), 0, S(8)) };
+            var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Margin = new Padding(0, S(4), 0, S(8)) };
             var exportBtn = MakeButton("Export text history…", false);
             exportBtn.Click += (o, e) => { if (exportHistory != null) exportHistory(); };
             var folderBtn = MakeButton("Open data folder", false);
@@ -546,14 +563,15 @@ namespace SmartClipboard
                 this.s = s;
                 this.changed = changed;
                 Cursor = Cursors.Hand;
-                Height = S(32);
-                Width = S(260);
+                Height = S(34);
+                int pad = S(4), d = S(22), gap = S(6);
+                Width = pad * 2 + Theme.AccentNames.Length * d + (Theme.AccentNames.Length - 1) * gap;
             }
 
             void LayoutSwatches()
             {
                 swatches.Clear();
-                int d = S(22), gap = S(6), x = 0, y = (Height - d) / 2;
+                int d = S(22), gap = S(6), x = S(4), y = (Height - d) / 2;
                 for (int i = 0; i < Theme.AccentNames.Length; i++)
                 {
                     swatches.Add(new Rectangle(x, y, d, d));
@@ -733,12 +751,15 @@ namespace SmartClipboard
                 Text = current ?? "", Location = new Point(Theme.S(16), Theme.S(38)), Width = Theme.S(348),
                 BackColor = t.Input, ForeColor = t.Text, Font = Fonts.Ui
             };
-            var ok = new Button { Text = "Save", DialogResult = DialogResult.OK, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = t.Accent, ForeColor = t.AccentText, Location = new Point(Theme.S(204), Theme.S(82)), Padding = new Padding(Theme.S(10), Theme.S(2), Theme.S(10), Theme.S(2)) };
+            var btnFlow = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = Theme.S(48), FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(Theme.S(16), Theme.S(8), Theme.S(16), Theme.S(10)), WrapContents = false };
+            var ok = new Button { Text = "Save", DialogResult = DialogResult.OK, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = t.Accent, ForeColor = t.AccentText, Padding = new Padding(Theme.S(10), Theme.S(2), Theme.S(10), Theme.S(2)), Margin = new Padding(Theme.S(8), 0, 0, 0) };
             ok.FlatAppearance.BorderColor = t.Accent;
-            var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = t.Surface, ForeColor = t.Text, Location = new Point(Theme.S(284), Theme.S(82)), Padding = new Padding(Theme.S(10), Theme.S(2), Theme.S(10), Theme.S(2)) };
+            var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = t.Surface, ForeColor = t.Text, Padding = new Padding(Theme.S(10), Theme.S(2), Theme.S(10), Theme.S(2)), Margin = new Padding(0) };
             cancel.FlatAppearance.BorderColor = t.Border;
+            btnFlow.Controls.Add(ok);
+            btnFlow.Controls.Add(cancel);
 
-            Controls.AddRange(new Control[] { lbl, Box, ok, cancel });
+            Controls.AddRange(new Control[] { lbl, Box, btnFlow });
             AcceptButton = ok;
             CancelButton = cancel;
         }
@@ -781,12 +802,15 @@ namespace SmartClipboard
 
             FavBox = new CheckBox { Text = "Also add to favorites", Checked = true, AutoSize = true, Location = new Point(Theme.S(16), Theme.S(134)), ForeColor = t.Text };
 
-            var ok = new Button { Text = "Save", DialogResult = DialogResult.OK, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = t.Accent, ForeColor = t.AccentText, Location = new Point(Theme.S(214), Theme.S(164)), Padding = new Padding(Theme.S(10), Theme.S(2), Theme.S(10), Theme.S(2)) };
+            var btnFlow = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = Theme.S(48), FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(Theme.S(16), Theme.S(8), Theme.S(16), Theme.S(10)), WrapContents = false };
+            var ok = new Button { Text = "Save", DialogResult = DialogResult.OK, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = t.Accent, ForeColor = t.AccentText, Padding = new Padding(Theme.S(10), Theme.S(2), Theme.S(10), Theme.S(2)), Margin = new Padding(Theme.S(8), 0, 0, 0) };
             ok.FlatAppearance.BorderColor = t.Accent;
-            var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = t.Surface, ForeColor = t.Text, Location = new Point(Theme.S(294), Theme.S(164)), Padding = new Padding(Theme.S(10), Theme.S(2), Theme.S(10), Theme.S(2)) };
+            var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = t.Surface, ForeColor = t.Text, Padding = new Padding(Theme.S(10), Theme.S(2), Theme.S(10), Theme.S(2)), Margin = new Padding(0) };
             cancel.FlatAppearance.BorderColor = t.Border;
+            btnFlow.Controls.Add(ok);
+            btnFlow.Controls.Add(cancel);
 
-            Controls.AddRange(new Control[] { lblVal, ValueBox, lblName, NameBox, FavBox, ok, cancel });
+            Controls.AddRange(new Control[] { lblVal, ValueBox, lblName, NameBox, FavBox, btnFlow });
             AcceptButton = ok;
             CancelButton = cancel;
         }
