@@ -27,12 +27,13 @@ namespace SmartClipboard
     {
         public static readonly string[] EmojiCategories =
         {
-            "All", "Recent", "Smileys", "People", "Animals", "Food", "Travel", "Activities", "Objects", "Symbols", "Flags"
+            "All", "Favs", "Recent", "Smileys", "People", "Animals", "Food", "Travel", "Activities", "Objects", "Symbols", "Flags"
         };
 
         public static readonly string[] EmojiCategoryIcons =
         {
             "\uE71D", // All (grid)
+            "\uE734", // Favs (star)
             "\uE81C", // Recent (clock)
             "\uE76E", // Smileys
             "\uE716", // People
@@ -47,12 +48,12 @@ namespace SmartClipboard
 
         public static readonly string[] KaomojiCategories =
         {
-            "All", "Recent", "Happy", "Love", "Shrug", "Sad", "Angry", "Shock", "Smug", "Cool", "Animals"
+            "All", "Favs", "Recent", "Happy", "Love", "Shrug", "Sad", "Angry", "Shock", "Smug", "Cool", "Animals"
         };
 
         public static readonly string[] SymbolCategories =
         {
-            "All", "Recent", "Arrows", "Math", "Currency", "Greek", "Stars", "Checks", "Marks", "Powers", "Keys"
+            "All", "Favs", "Recent", "Arrows", "Math", "Currency", "Greek", "Stars", "Checks", "Marks", "Powers", "Keys"
         };
 
         public static readonly List<ExtraItem> Emojis = BuildEmojis();
@@ -60,10 +61,71 @@ namespace SmartClipboard
         public static readonly List<ExtraItem> Symbols = BuildSymbols();
 
         static readonly Dictionary<string, List<string>> recents = new Dictionary<string, List<string>>();
-        static bool recentsLoaded;
+        static readonly Dictionary<string, List<string>> favorites = new Dictionary<string, List<string>>();
+        static bool recentsLoaded, favoritesLoaded;
         const int MaxRecents = 36;
 
         static string RecentsPath { get { return Path.Combine(Program.DataDir, "recent_extras.txt"); } }
+        static string FavoritesPath { get { return Path.Combine(Program.DataDir, "favorites_extras.txt"); } }
+
+        static void EnsureFavorites()
+        {
+            if (favoritesLoaded) return;
+            favoritesLoaded = true;
+            try
+            {
+                if (!File.Exists(FavoritesPath)) return;
+                foreach (string line in File.ReadAllLines(FavoritesPath, Encoding.UTF8))
+                {
+                    int sep = line.IndexOf('\t');
+                    if (sep <= 0) continue;
+                    string kind = line.Substring(0, sep);
+                    string val = line.Substring(sep + 1);
+                    if (string.IsNullOrEmpty(val)) continue;
+                    List<string> list;
+                    if (!favorites.TryGetValue(kind, out list)) { list = new List<string>(); favorites[kind] = list; }
+                    if (!list.Contains(val)) list.Add(val);
+                }
+            }
+            catch { }
+        }
+
+        public static List<string> GetFavorites(string kind)
+        {
+            EnsureFavorites();
+            List<string> list;
+            return favorites.TryGetValue(kind, out list) ? list : new List<string>();
+        }
+
+        public static bool IsFavorite(string kind, string value)
+        {
+            if (string.IsNullOrEmpty(value)) return false;
+            EnsureFavorites();
+            List<string> list;
+            return favorites.TryGetValue(kind, out list) && list.Contains(value);
+        }
+
+        public static bool ToggleFavorite(string kind, string value)
+        {
+            if (string.IsNullOrEmpty(value)) return false;
+            EnsureFavorites();
+            List<string> list;
+            if (!favorites.TryGetValue(kind, out list)) { list = new List<string>(); favorites[kind] = list; }
+            bool added;
+            if (list.Contains(value)) { list.Remove(value); added = false; }
+            else { list.Insert(0, value); added = true; }
+            try
+            {
+                Directory.CreateDirectory(Program.DataDir);
+                var lines = new List<string>();
+                foreach (var kv in favorites)
+                    foreach (string v in kv.Value)
+                        lines.Add(kv.Key + "\t" + v);
+                File.WriteAllLines(FavoritesPath, lines.ToArray(), Encoding.UTF8);
+            }
+            catch { }
+            return added;
+        }
 
         static void EnsureRecents()
         {
@@ -118,7 +180,21 @@ namespace SmartClipboard
         public static List<ExtraItem> Filter(List<ExtraItem> source, string kind, string category, string query)
         {
             IEnumerable<ExtraItem> q;
-            if (category == "Recent")
+            if (category == "Favs")
+            {
+                var favs = GetFavorites(kind);
+                var map = new Dictionary<string, ExtraItem>();
+                foreach (var it in source) if (!map.ContainsKey(it.Value)) map[it.Value] = it;
+                var list = new List<ExtraItem>();
+                foreach (string v in favs)
+                {
+                    ExtraItem found;
+                    if (map.TryGetValue(v, out found)) list.Add(found);
+                    else list.Add(new ExtraItem(v, v, "Favs", ""));
+                }
+                q = list;
+            }
+            else if (category == "Recent")
             {
                 var r = GetRecents(kind);
                 var map = new Dictionary<string, ExtraItem>();
@@ -177,6 +253,12 @@ namespace SmartClipboard
                 new ExtraItem("✨ " + input + " ✨", "Sparkles", "Fancy", "sparkles stars"),
                 new ExtraItem("『 " + input + " 』", "Brackets", "Fancy", "japanese brackets"),
             };
+            // Float favorited Fancy styles to the top
+            var favs = GetFavorites("fancy");
+            if (favs.Count > 0)
+            {
+                list = list.OrderByDescending(x => favs.Contains(x.Name)).ToList();
+            }
             return list;
         }
 

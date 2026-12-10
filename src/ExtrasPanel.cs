@@ -13,6 +13,7 @@ namespace SmartClipboard
     {
         public event Action<ExtraItem> ItemPasteRequested;
         public event Action<ExtraItem> ItemCopyRequested;
+        public event Action<ExtraItem> ItemFavoriteToggled;
         public event Action<int> CategoryTabSelected;
 
         class SectionBlock
@@ -365,10 +366,49 @@ namespace SmartClipboard
             {
                 if (ItemPasteRequested != null) ItemPasteRequested(it);
             }
+            else if (e.Button == MouseButtons.Middle)
+            {
+                if (ItemFavoriteToggled != null) ItemFavoriteToggled(it);
+                Invalidate();
+            }
             else if (e.Button == MouseButtons.Right)
             {
-                if (ItemCopyRequested != null) ItemCopyRequested(it);
+                ShowItemMenu(it, PointToScreen(e.Location));
             }
+        }
+
+        string CurrentKindKey()
+        {
+            if (mode == AppMode.Emoji) return "emoji";
+            if (mode == AppMode.Kaomoji) return "kaomoji";
+            if (mode == AppMode.Symbols) return "symbol";
+            return "fancy";
+        }
+
+        string FavKey(ExtraItem it)
+        {
+            return mode == AppMode.Fancy ? it.Name : it.Value;
+        }
+
+        void ShowItemMenu(ExtraItem it, Point screen)
+        {
+            bool isFav = ExtrasData.IsFavorite(CurrentKindKey(), FavKey(it));
+            var m = new ContextMenuStrip { Font = Fonts.Ui, ShowImageMargin = false };
+            var pasteMi = new ToolStripMenuItem("Paste") { Font = Fonts.UiSemi };
+            pasteMi.Click += (s, ev) => { if (ItemPasteRequested != null) ItemPasteRequested(it); };
+            m.Items.Add(pasteMi);
+
+            var copyMi = new ToolStripMenuItem("Copy");
+            copyMi.Click += (s, ev) => { if (ItemCopyRequested != null) ItemCopyRequested(it); };
+            m.Items.Add(copyMi);
+
+            m.Items.Add(new ToolStripSeparator());
+            var favMi = new ToolStripMenuItem(isFav ? "Remove from favorites" : "Add to favorites");
+            favMi.Click += (s, ev) => { if (ItemFavoriteToggled != null) ItemFavoriteToggled(it); Invalidate(); };
+            m.Items.Add(favMi);
+
+            m.Closed += (s, ev) => BeginInvoke((MethodInvoker)(() => m.Dispose()));
+            m.Show(screen);
         }
 
         protected override void OnMouseLeave(EventArgs e)
@@ -466,10 +506,17 @@ namespace SmartClipboard
                             }
                             else // Fancy
                             {
-                                var labelR = new Rectangle(rect.X + S(10), rect.Y + S(5), rect.Width - S(20), S(16));
+                                var labelR = new Rectangle(rect.X + S(10), rect.Y + S(5), rect.Width - S(28), S(16));
                                 var valR = new Rectangle(rect.X + S(10), rect.Y + S(21), rect.Width - S(20), rect.Height - S(25));
                                 TextRenderer.DrawText(g, it.Name, Fonts.UiSmall, labelR, hov ? t.Accent : t.SubText, Gfx.Line | TextFormatFlags.PreserveGraphicsClipping);
                                 TextRenderer.DrawText(g, it.Value, Fonts.UiSemi, valR, t.Text, Gfx.Line | TextFormatFlags.PreserveGraphicsClipping);
+                            }
+
+                            if (ExtrasData.IsFavorite(CurrentKindKey(), FavKey(it)))
+                            {
+                                int sz = S(10);
+                                var sr = new Rectangle(rect.Right - sz - S(3), rect.Y + S(2), sz, sz);
+                                TextRenderer.DrawText(g, "★", Fonts.UiSmall, sr, Color.FromArgb(245, 179, 66), Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
                             }
                         }
                     }
@@ -557,8 +604,8 @@ namespace SmartClipboard
             else
             {
                 hint = mode == AppMode.Fancy
-                    ? "Type in search box to stylize text  ·  Click any style to paste"
-                    : items.Count + " items  ·  Click to paste  ·  Right-click to copy";
+                    ? "Type to stylize  ·  Click to paste  ·  Right-click to favorite"
+                    : items.Count + " items  ·  Click to paste  ·  Right-click for menu / fav";
             }
             TextRenderer.DrawText(g, hint, Fonts.UiSmall, new Rectangle(textX, barY, Math.Max(0, Width - textX - S(10)), PreviewBarHeight), t.SubText, Gfx.Line);
         }

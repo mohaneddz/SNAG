@@ -43,7 +43,7 @@ namespace SmartClipboard
         public event Action OpenSettingsRequested;
         public event Action<string> ToastRequested;
 
-        public static readonly string[] FilterLabels = { "All", "Online", "Local" };
+        public static readonly string[] FilterLabels = { "All", "Favs", "Online", "Local" };
 
         readonly AppSettings settings;
         readonly List<GifEntry> entries = new List<GifEntry>();
@@ -115,30 +115,40 @@ namespace SmartClipboard
             scrollY = 0;
             hoverIndex = -1;
 
-            bool wantLocal = filterMode == 0 || filterMode == 2;
-            bool wantOnline = filterMode == 0 || filterMode == 1;
+            bool wantFavs = filterMode == 1;
+            bool wantLocal = filterMode == 0 || filterMode == 3;
+            bool wantOnline = filterMode == 0 || filterMode == 2;
             bool hasKey = !string.IsNullOrWhiteSpace(settings.GifApiKey);
 
-            if (wantLocal) LoadLocalGifs(pendingQuery);
-
-            if (wantOnline && hasKey)
+            if (wantFavs)
             {
-                loadingOnline = true;
-                statusMsg = string.IsNullOrEmpty(pendingQuery) ? "Loading trending GIFs…" : "Searching GIFs…";
-                string q = pendingQuery;
-                string provider = settings.GifProvider ?? "Tenor";
-                string key = settings.GifApiKey.Trim();
-                ThreadPool.QueueUserWorkItem(_ => FetchOnline(ver, provider, key, q));
+                loadingOnline = false;
+                LoadFavoriteGifs(pendingQuery);
+                statusMsg = entries.Count == 0 ? "No favorite GIFs yet — right-click any GIF to favorite" : "";
             }
             else
             {
-                loadingOnline = false;
-                if (wantOnline && !hasKey)
-                    statusMsg = entries.Count > 0
-                        ? "Showing local GIFs  ·  Add a free API key in Settings for online search"
-                        : "Add a free Tenor, GIPHY, or KLIPY API key in Settings, or click + Add GIF";
+                if (wantLocal) LoadLocalGifs(pendingQuery);
+
+                if (wantOnline && hasKey)
+                {
+                    loadingOnline = true;
+                    statusMsg = string.IsNullOrEmpty(pendingQuery) ? "Loading trending GIFs…" : "Searching GIFs…";
+                    string q = pendingQuery;
+                    string provider = settings.GifProvider ?? "Tenor";
+                    string key = settings.GifApiKey.Trim();
+                    ThreadPool.QueueUserWorkItem(_ => FetchOnline(ver, provider, key, q));
+                }
                 else
-                    statusMsg = entries.Count == 0 ? "No local GIFs yet — click + Add GIF to add some" : "";
+                {
+                    loadingOnline = false;
+                    if (wantOnline && !hasKey)
+                        statusMsg = entries.Count > 0
+                            ? "Showing local GIFs  ·  Add a free API key in Settings for online search"
+                            : "Add a free Tenor, GIPHY, or KLIPY API key in Settings, or click + Add GIF";
+                    else
+                        statusMsg = entries.Count == 0 ? "No local GIFs yet — click + Add GIF to add some" : "";
+                }
             }
 
             RecalcLayout();
@@ -149,6 +159,28 @@ namespace SmartClipboard
         {
             foreach (var e in entries) e.Dispose();
             entries.Clear();
+        }
+
+        static string GifFavKey(GifEntry e)
+        {
+            return e.IsLocal ? e.LocalPath : e.FullUrl;
+        }
+
+        void LoadFavoriteGifs(string query)
+        {
+            foreach (string key in ExtrasData.GetFavorites("gif"))
+            {
+                if (string.IsNullOrEmpty(key)) continue;
+                bool isUrl = key.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || key.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+                if (!isUrl && !File.Exists(key)) continue;
+                string title = isUrl ? "Favorite GIF" : Path.GetFileNameWithoutExtension(key);
+                if (!string.IsNullOrEmpty(query) && title.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                var entry = isUrl
+                    ? new GifEntry { Title = title, PreviewUrl = key, FullUrl = key, IsLocal = false }
+                    : new GifEntry { Title = title, LocalPath = key, IsLocal = true };
+                entries.Add(entry);
+                QueuePreviewLoad(entry, requestVersion);
+            }
         }
 
         void LoadLocalGifs(string query)
@@ -433,6 +465,17 @@ namespace SmartClipboard
             pasteItem.Click += (s, e) => ActivateEntry(entry);
             m.Items.Add(pasteItem);
 
+            string favKey = GifFavKey(entry);
+            bool isFav = ExtrasData.IsFavorite("gif", favKey);
+            var favItem = new ToolStripMenuItem(isFav ? "Remove from favorites" : "Add to favorites");
+            favItem.Click += (s, e) =>
+            {
+                bool added = ExtrasData.ToggleFavorite("gif", favKey);
+                if (ToastRequested != null) ToastRequested(added ? "Added GIF to favorites" : "Removed from favorites");
+                if (filterMode == 1) ReloadNow(); else Invalidate();
+            };
+            m.Items.Add(favItem);
+
             if (!entry.IsLocal && !string.IsNullOrEmpty(entry.FullUrl))
             {
                 var pasteUrl = new ToolStripMenuItem("Paste GIF URL");
@@ -618,6 +661,12 @@ namespace SmartClipboard
             int idx = HitTest(e.Location);
             if (idx < 0 || idx >= entries.Count) return;
             if (e.Button == MouseButtons.Left) ActivateEntry(entries[idx]);
+            else if (e.Button == MouseButtons.Middle)
+            {
+                bool added = ExtrasData.ToggleFavorite("gif", GifFavKey(entries[idx]));
+                if (ToastRequested != null) ToastRequested(added ? "Added GIF to favorites" : "Removed from favorites");
+                if (filterMode == 1) ReloadNow(); else Invalidate();
+            }
             else if (e.Button == MouseButtons.Right) ShowEntryMenu(entries[idx], PointToScreen(e.Location));
         }
 
@@ -675,6 +724,12 @@ namespace SmartClipboard
                         var badge = new Rectangle(r.X + S(5), r.Bottom - S(20), Math.Min(r.Width - S(10), S(48)), S(16));
                         Gfx.FillRound(g, Color.FromArgb(180, 20, 20, 24), badge, S(4));
                         TextRenderer.DrawText(g, "LOCAL", Fonts.UiSmall, badge, Color.White, Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
+                    }
+                    if (ExtrasData.IsFavorite("gif", GifFavKey(ge)))
+                    {
+                        var sb = new Rectangle(r.Right - S(22), r.Y + S(5), S(17), S(17));
+                        Gfx.FillRound(g, Color.FromArgb(185, 20, 20, 24), sb, S(4));
+                        TextRenderer.DrawText(g, "★", Fonts.UiSmall, sb, Color.FromArgb(245, 179, 66), Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
                     }
                 }
 

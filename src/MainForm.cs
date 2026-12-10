@@ -103,6 +103,7 @@ namespace SmartClipboard
             filters.Changed += () => { modeFilters[(int)modeBar.Selected] = filters.Selected; SyncExtrasTabs(); RefreshActiveView(true); };
             extrasPanel.ItemPasteRequested += OnExtraPaste;
             extrasPanel.ItemCopyRequested += OnExtraCopy;
+            extrasPanel.ItemFavoriteToggled += OnExtraFavorite;
             extrasPanel.CategoryTabSelected += idx =>
             {
                 filters.Selected = idx;
@@ -765,6 +766,18 @@ namespace SmartClipboard
             if (it == null) return;
             RecordExtra(it);
             CopyTextValue(it.Value, "Copied " + it.Name);
+        }
+
+        void OnExtraFavorite(ExtraItem it)
+        {
+            if (it == null) return;
+            string kind = modeBar.Selected == AppMode.Emoji ? "emoji" :
+                          modeBar.Selected == AppMode.Kaomoji ? "kaomoji" :
+                          modeBar.Selected == AppMode.Symbols ? "symbol" : "fancy";
+            string key = modeBar.Selected == AppMode.Fancy ? it.Name : it.Value;
+            bool added = ExtrasData.ToggleFavorite(kind, key);
+            ShowToast(added ? "Added to favorites" : "Removed from favorites");
+            if (filters.CurrentLabel == "Favs" || modeBar.Selected == AppMode.Fancy) RefreshActiveView(true);
         }
 
         void RecordExtra(ExtraItem it)
