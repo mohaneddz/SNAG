@@ -76,7 +76,7 @@ namespace SmartClipboard
             headerIcon = AppIconBitmap(S(20));
             headerIconGray = MakeGrayscale(headerIcon);
 
-            Text = "Smart Clipboard";
+            Text = "SNAG";
             Icon = appIcon;
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
@@ -152,7 +152,7 @@ namespace SmartClipboard
             AddMenu(menu.Items, "Clear history", null, ConfirmClearHistory);
             menu.Items.Add(new ToolStripSeparator());
             AddMenu(menu.Items, "Exit", null, ExitApp);
-            tray = new NotifyIcon { Icon = LoadAppIcon(SystemInformation.SmallIconSize.Width), Text = "Smart Clipboard", ContextMenuStrip = menu, Visible = !settings.HideTrayIcon };
+            tray = new NotifyIcon { Icon = SnagLogo.RenderIcon(SystemInformation.SmallIconSize.Width, Color.White, Theme.Current.Accent, true), Text = "SNAG", ContextMenuStrip = menu, Visible = !settings.HideTrayIcon };
             tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) ToggleVisible(); };
 
             hoverTimer.Tick += (s, e) => ShowPreviewNow();
@@ -214,7 +214,7 @@ namespace SmartClipboard
                 settings.FirstRun = false;
                 settings.Save();
                 if (tray.Visible)
-                    tray.ShowBalloonTip(6000, "Smart Clipboard is running",
+                    tray.ShowBalloonTip(6000, "SNAG is running",
                         "Press " + settings.HotkeyText + " to open it. Everything you copy shows up there.", ToolTipIcon.None);
             }
         }
@@ -584,8 +584,15 @@ namespace SmartClipboard
             bottom.Hotkey = settings.HotkeyText;
             bottom.SortBy = settings.SortBy;
             tips.SetToolTip(btnClose, "Hide (Esc / " + settings.HotkeyText + ")");
-            tray.Text = "Smart Clipboard  ·  " + settings.HotkeyText;
+            tray.Text = "SNAG  ·  " + settings.HotkeyText;
             tray.Visible = !settings.HideTrayIcon;
+            try
+            {
+                Icon oldTray = tray.Icon;
+                tray.Icon = SnagLogo.RenderIcon(SystemInformation.SmallIconSize.Width, Color.White, Theme.Current.Accent, true);
+                if (oldTray != null) oldTray.Dispose();
+            }
+            catch { }
             bool ok = !IsHandleCreated || RegisterHotkey();
             if (IsHandleCreated) ApplyDwm();
             TrimHistory();
@@ -696,14 +703,15 @@ namespace SmartClipboard
             Theme t = Theme.Current;
             Graphics g = e.Graphics;
             g.Clear(t.Bg);
-            int hh = HeaderHeight, ic = S(20);
+            int hh = HeaderHeight, ic = S(22);
             using (var hb = new SolidBrush(t.HeaderBg)) g.FillRectangle(hb, 0, 0, Width, hh);
             using (var hp = new Pen(t.Border)) g.DrawLine(hp, 0, hh - 1, Width, hh - 1);
-            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             if (iconHover) Gfx.FillRound(g, t.SurfaceHover, IconHitRect, t.SmallRadius);
-            g.DrawImage(settings.Paused ? headerIconGray : headerIcon, new Rectangle(S(14), (hh - ic) / 2, ic, ic));
-            int tx = S(14) + ic + S(9);
-            string title = "Smart Clipboard";
+            Color logoPrimary = settings.Paused ? t.SubText : t.Text;
+            Color logoAccent = settings.Paused ? Color.FromArgb(120, t.SubText) : t.Accent;
+            SnagLogo.Draw(g, new Rectangle(S(13), (hh - ic) / 2, ic, ic), logoPrimary, logoAccent, false);
+            int tx = S(13) + ic + S(8);
+            string title = "SNAG";
             int maxTitleW = Math.Max(0, btnAdd.Left - tx - S(12));
             TextRenderer.DrawText(g, title, Fonts.Title, new Rectangle(tx, 0, maxTitleW, hh), settings.Paused ? t.SubText : t.Text, Gfx.Line);
         }

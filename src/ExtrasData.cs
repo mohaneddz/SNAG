@@ -358,7 +358,7 @@ namespace SmartClipboard
 
         public static List<ExtraItem> GenerateFancy(string rawInput)
         {
-            string input = string.IsNullOrWhiteSpace(rawInput) ? "Smart Clipboard" : rawInput;
+            string input = string.IsNullOrWhiteSpace(rawInput) ? "SNAG" : rawInput;
             var list = new List<ExtraItem>
             {
                 new ExtraItem(MapAlpha(input, 0x1D400, 0x1D41A, 0x1D7CE), "Bold Serif", "Fancy", "bold serif"),

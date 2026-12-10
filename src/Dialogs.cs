@@ -55,7 +55,7 @@ namespace SmartClipboard
             pageTitleFont = new Font(Fonts.Title.FontFamily, Fonts.Title.Size + 3.5f, FontStyle.Bold);
             headerIcon = icon != null ? new Bitmap(icon.ToBitmap(), S(18), S(18)) : null;
 
-            Text = "Smart Clipboard settings";
+            Text = "SNAG Settings";
             Icon = icon;
             Font = Fonts.Ui;
             AutoScaleMode = AutoScaleMode.None;
@@ -256,14 +256,10 @@ namespace SmartClipboard
             Graphics g = e.Graphics;
             g.Clear(t.HeaderBg);
             using (var p = new Pen(t.Border)) g.DrawLine(p, 0, header.Height - 1, header.Width, header.Height - 1);
-            int tx = S(14);
-            if (headerIcon != null)
-            {
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.DrawImage(headerIcon, new Rectangle(tx, (HeaderHeight - headerIcon.Height) / 2, headerIcon.Width, headerIcon.Height));
-                tx += headerIcon.Width + S(9);
-            }
-            TextRenderer.DrawText(g, "Smart Clipboard Settings", Fonts.Title, new Rectangle(tx, 0, Math.Max(0, btnClose.Left - tx - S(8)), HeaderHeight), t.Text, Gfx.Line);
+            int tx = S(14), ic = S(20);
+            SnagLogo.Draw(g, new Rectangle(tx, (HeaderHeight - ic) / 2, ic, ic), t.Text, t.Accent, false);
+            tx += ic + S(9);
+            TextRenderer.DrawText(g, "SNAG Settings", Fonts.Title, new Rectangle(tx, 0, Math.Max(0, btnClose.Left - tx - S(8)), HeaderHeight), t.Text, Gfx.Line);
         }
 
         // Route mouse wheel smoothly to scrollPane regardless of which child control is hovered
@@ -518,8 +514,8 @@ namespace SmartClipboard
                     SelectTab(3);
                 };
                 cWinV.AddControl(
-                    "Smart Clipboard is replacing Windows Win+V",
-                    "Win+V opens Smart Clipboard directly. Click Revert to restore Windows' built-in clipboard instantly.",
+                    "SNAG is replacing Windows Win+V",
+                    "Win+V opens SNAG directly. Click Revert to restore Windows' built-in clipboard instantly.",
                     revertBtn);
             }
             else
@@ -534,7 +530,7 @@ namespace SmartClipboard
                     SelectTab(3);
                 };
                 cWinV.AddControl(
-                    "Use Smart Clipboard as your official Win+V",
+                    "Use SNAG as your official Win+V",
                     "Intercepts Win+V globally, pauses Windows' built-in clipboard history, and enables Start with Windows.",
                     replaceBtn);
             }

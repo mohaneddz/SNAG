@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Builds Smart Clipboard into bin\SmartClipboard.exe.
+    Builds SNAG into bin\SNAG.exe.
 .DESCRIPTION
     Uses the C# compiler that ships with the .NET Framework 4.x (present on every
     Windows 10/11 machine), so no SDK or Visual Studio is required.
@@ -13,14 +13,14 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path $csc)) { $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
-if (-not (Test-Path $csc)) { throw 'C# compiler not found. Smart Clipboard needs the .NET Framework 4.8 (built into Windows 10/11).' }
+if (-not (Test-Path $csc)) { throw 'C# compiler not found. SNAG needs the .NET Framework 4.8 (built into Windows 10/11).' }
 
 $icon = Join-Path $root 'assets\app.ico'
 if (-not (Test-Path $icon)) { & (Join-Path $root 'tools\make-icon.ps1') -Out $icon }
 
 $bin = Join-Path $root 'bin'
 New-Item -ItemType Directory -Force $bin | Out-Null
-$exe = Join-Path $bin 'SmartClipboard.exe'
+$exe = Join-Path $bin 'SNAG.exe'
 $sources = Get-ChildItem (Join-Path $root 'src') -Filter *.cs | ForEach-Object FullName
 
 $cscArgs = @(
