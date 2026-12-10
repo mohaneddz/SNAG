@@ -52,7 +52,8 @@ namespace SmartClipboard
         ClipItem pendingHover;
         Rectangle pendingHoverRect;
         SettingsForm settingsForm;
-        bool keyboardMode, exiting, startHidden, openSettingsOnStart;
+        bool keyboardMode, exiting, startHidden, openSettingsOnStart, enlarged;
+        Rectangle restoreBounds;
         int pasteWaitStart;
         const int HotkeyId = 1;
 
@@ -227,7 +228,8 @@ namespace SmartClipboard
                     m.Result = (IntPtr)NonClientHitTest(m.LParam);
                     return;
                 case Native.WM_NCLBUTTONDBLCLK:
-                    return; // no maximize on double-click
+                    if (m.WParam == (IntPtr)Native.HTCAPTION) ToggleEnlarge();
+                    return;
                 case Native.WM_NCACTIVATE:
                     // lParam = -1 updates the active state without repainting the old system
                     // title bar/frame over our custom header (the white bar on focus change).
@@ -359,6 +361,27 @@ namespace SmartClipboard
             Hide();
         }
 
+        void ToggleEnlarge()
+        {
+            if (!enlarged)
+            {
+                restoreBounds = Bounds;
+                Rectangle wa = Screen.FromControl(this).WorkingArea;
+                enlarged = true;
+                Bounds = wa;
+            }
+            else
+            {
+                enlarged = false;
+                if (restoreBounds.Width >= MinimumSize.Width && restoreBounds.Height >= MinimumSize.Height)
+                    Bounds = restoreBounds;
+                else
+                    Bounds = InitialBounds();
+            }
+            LayoutUi();
+            Invalidate(true);
+        }
+
         void ToggleVisible()
         {
             if (Visible) HideWindow(); else ShowWindow(false);
@@ -378,7 +401,7 @@ namespace SmartClipboard
                 HideWindow();
                 return;
             }
-            settings.Bounds = Bounds;
+            settings.Bounds = enlarged && !restoreBounds.IsEmpty ? restoreBounds : Bounds;
             settings.Save();
             HistoryStore.Save(items, settings.PersistHistory);
             base.OnFormClosing(e);
@@ -396,6 +419,7 @@ namespace SmartClipboard
         protected override void OnResizeEnd(EventArgs e)
         {
             base.OnResizeEnd(e);
+            enlarged = false;
             settings.Bounds = Bounds;
             settings.Save();
         }
