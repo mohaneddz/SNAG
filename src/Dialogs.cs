@@ -9,23 +9,29 @@ using System.Windows.Forms;
 
 namespace SmartClipboard
 {
-    /// <summary>Modern Windows 11-style card-based settings window. Every change applies immediately.</summary>
-    internal class SettingsForm : Form
+    /// <summary>Modern Windows 11-style fully-themed settings window. Every change applies immediately.</summary>
+    internal class SettingsForm : Form, IMessageFilter
     {
         readonly AppSettings s;
         readonly List<ClipItem> items;
-        readonly Func<bool> apply;          // applies settings, returns whether the hotkey registered
+        readonly Func<bool> apply;
         readonly Action clearHistory, exportHistory, exitApp;
-        readonly Panel sidebar, content, footer;
+        readonly Panel header, sidebar, footer;
+        readonly ThemedScrollPane scrollPane;
         readonly Panel pageStack;
+        readonly GlyphButton btnClose;
+        readonly Bitmap headerIcon;
         readonly List<NavButton> navButtons = new List<NavButton>();
         Label hotkeyStatus, opacityLabel, statsLabel;
-        TextBox customSep;
+        ThemedInput customSep;
         AccentPicker accentPicker;
         int currentTab;
+        bool enlarged;
+        Rectangle restoreBounds;
         Font pageTitleFont;
 
         static int S(int v) { return Theme.S(v); }
+        int HeaderHeight { get { return S(46); } }
         static readonly string[] HotkeyKeys = BuildKeyList();
 
         static string[] BuildKeyList()
@@ -47,63 +53,216 @@ namespace SmartClipboard
             this.exportHistory = exportHistory;
             this.exitApp = exitApp;
             pageTitleFont = new Font(Fonts.Title.FontFamily, Fonts.Title.Size + 3.5f, FontStyle.Bold);
+            headerIcon = icon != null ? new Bitmap(icon.ToBitmap(), S(18), S(18)) : null;
 
             Text = "Smart Clipboard settings";
             Icon = icon;
             Font = Fonts.Ui;
             AutoScaleMode = AutoScaleMode.None;
-            FormBorderStyle = FormBorderStyle.Sizable;
-            MaximizeBox = false;
-            MinimizeBox = false;
+            FormBorderStyle = FormBorderStyle.None;
+            DoubleBuffered = true;
             StartPosition = FormStartPosition.CenterScreen;
             TopMost = true;
-            ClientSize = new Size(S(780), S(600));
+            ClientSize = new Size(S(780), S(610));
             MinimumSize = new Size(S(680), S(480));
 
-            sidebar = new Panel { Dock = DockStyle.Left, Width = S(188), Padding = new Padding(S(10), S(14), S(10), S(12)) };
+            // Custom frameless themed titlebar
+            header = new Panel { Dock = DockStyle.Top, Height = HeaderHeight };
+            header.Paint += PaintHeader;
+            header.MouseDown += (o, e) =>
+            {
+                if (e.Button == MouseButtons.Left && e.Clicks == 2) ToggleEnlarge();
+            };
+            btnClose = new GlyphButton(Glyphs.Close);
+            btnClose.Click += (o, e) => Close();
+            header.Controls.Add(btnClose);
+            header.Resize += (o, e) =>
+            {
+                int bs = S(30);
+                btnClose.SetBounds(header.Width - bs - S(8), (HeaderHeight - bs) / 2, bs, bs);
+            };
+
+            sidebar = new Panel { Dock = DockStyle.Left, Width = S(190), Padding = new Padding(S(10), S(14), S(10), S(12)) };
             sidebar.Paint += (o, e) =>
             {
                 using (var p = new Pen(Theme.Current.Border))
                     e.Graphics.DrawLine(p, sidebar.Width - 1, 0, sidebar.Width - 1, sidebar.Height);
             };
 
-            content = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(S(24), S(16), S(24), S(20)) };
-            pageStack = new Panel { Location = new Point(S(24), S(16)), Width = S(520), Height = S(100) };
-            content.Controls.Add(pageStack);
-            content.Resize += (o, e) => LayoutPageStack();
+            scrollPane = new ThemedScrollPane { Dock = DockStyle.Fill };
+            pageStack = scrollPane.Inner;
+            scrollPane.Resize += (o, e) => LayoutPageStack();
 
-            footer = new Panel { Dock = DockStyle.Bottom, Height = S(56), Padding = new Padding(S(18), S(10), S(18), S(10)) };
+            footer = new Panel { Dock = DockStyle.Bottom, Height = S(56), Padding = new Padding(S(18), S(12), S(18), S(12)) };
             footer.Paint += (o, e) =>
             {
                 using (var p = new Pen(Theme.Current.Border))
                     e.Graphics.DrawLine(p, 0, 0, footer.Width, 0);
             };
-            var footerLeft = new FlowLayoutPanel { Dock = DockStyle.Left, FlowDirection = FlowDirection.LeftToRight, AutoSize = true, WrapContents = false };
-            var exitBtn = MakeButton("Exit app", false);
-            exitBtn.Tag = "dangerbtn";
-            exitBtn.Margin = new Padding(0);
+
+            var exitBtn = new ThemedButton("Exit app", ButtonKind.Danger);
             exitBtn.Click += (o, e) => { Close(); if (exitApp != null) exitApp(); };
-            footerLeft.Controls.Add(exitBtn);
+            var doneBtn = new ThemedButton("Done", ButtonKind.Primary);
+            doneBtn.Click += (o, e) => Close();
+            footer.Controls.Add(exitBtn);
+            footer.Controls.Add(doneBtn);
+            footer.Resize += (o, e) =>
+            {
+                int fy = (footer.Height - exitBtn.Height) / 2;
+                exitBtn.Location = new Point(S(18), fy);
+                doneBtn.Location = new Point(footer.Width - doneBtn.Width - S(18), fy);
+            };
 
-            var footerFlow = new FlowLayoutPanel { Dock = DockStyle.Right, FlowDirection = FlowDirection.RightToLeft, AutoSize = true, WrapContents = false };
-            var done = MakeButton("Done", true);
-            done.Margin = new Padding(0);
-            done.Click += (o, e) => Close();
-            footerFlow.Controls.Add(done);
-
-            footer.Controls.Add(footerLeft);
-            footer.Controls.Add(footerFlow);
-
-            Controls.Add(content);
+            Controls.Add(scrollPane);
             Controls.Add(sidebar);
             Controls.Add(footer);
-            AcceptButton = done;
-            CancelButton = done;
+            Controls.Add(header);
 
             BuildSidebar();
             SelectTab(0);
             ApplyTheme();
         }
+
+        // ---------- Frameless DWM Window Plumbing ----------
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.Style |= Native.WS_THICKFRAME;
+                return cp;
+            }
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            ApplyDwm();
+        }
+
+        void ApplyDwm()
+        {
+            if (!IsHandleCreated) return;
+            Native.SetDwm(Handle, Native.DWMWA_USE_IMMERSIVE_DARK_MODE, Theme.Current.Dark ? 1 : 0);
+            Native.SetDwm(Handle, Native.DWMWA_WINDOW_CORNER_PREFERENCE, 2);
+            Native.SetDwm(Handle, Native.DWMWA_BORDER_COLOR, Theme.ColorRef(Theme.Current.Border));
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            switch (m.Msg)
+            {
+                case Native.WM_NCCALCSIZE:
+                    if (m.WParam != IntPtr.Zero) { m.Result = IntPtr.Zero; return; }
+                    break;
+                case Native.WM_NCHITTEST:
+                    m.Result = (IntPtr)HitTestNonClient(m.LParam);
+                    return;
+                case Native.WM_NCLBUTTONDBLCLK:
+                    if (m.WParam == (IntPtr)Native.HTCAPTION) ToggleEnlarge();
+                    return;
+                case Native.WM_NCACTIVATE:
+                    m.LParam = (IntPtr)(-1);
+                    base.WndProc(ref m);
+                    Invalidate();
+                    return;
+                case Native.WM_NCPAINT:
+                case Native.WM_NCUAHDRAWCAPTION:
+                case Native.WM_NCUAHDRAWFRAME:
+                    m.Result = IntPtr.Zero;
+                    return;
+            }
+            base.WndProc(ref m);
+        }
+
+        int HitTestNonClient(IntPtr lParam)
+        {
+            long lp = lParam.ToInt64();
+            var p = PointToClient(new Point((short)(lp & 0xFFFF), (short)((lp >> 16) & 0xFFFF)));
+            int g = S(6);
+            bool l = p.X < g, r = p.X >= ClientSize.Width - g, t = p.Y < g, b = p.Y >= ClientSize.Height - g;
+            if (t && l) return Native.HTTOPLEFT;
+            if (t && r) return Native.HTTOPRIGHT;
+            if (b && l) return Native.HTBOTTOMLEFT;
+            if (b && r) return Native.HTBOTTOMRIGHT;
+            if (l) return Native.HTLEFT;
+            if (r) return Native.HTRIGHT;
+            if (t) return Native.HTTOP;
+            if (b) return Native.HTBOTTOM;
+            if (p.Y < HeaderHeight && !btnClose.Bounds.Contains(p)) return Native.HTCAPTION;
+            return Native.HTCLIENT;
+        }
+
+        void ToggleEnlarge()
+        {
+            if (!enlarged)
+            {
+                restoreBounds = Bounds;
+                enlarged = true;
+                Bounds = Screen.FromControl(this).WorkingArea;
+            }
+            else
+            {
+                enlarged = false;
+                if (restoreBounds.Width >= MinimumSize.Width && restoreBounds.Height >= MinimumSize.Height)
+                    Bounds = restoreBounds;
+            }
+            LayoutPageStack();
+        }
+
+        void PaintHeader(object sender, PaintEventArgs e)
+        {
+            Theme t = Theme.Current;
+            Graphics g = e.Graphics;
+            g.Clear(t.HeaderBg);
+            using (var p = new Pen(t.Border)) g.DrawLine(p, 0, header.Height - 1, header.Width, header.Height - 1);
+            int tx = S(14);
+            if (headerIcon != null)
+            {
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.DrawImage(headerIcon, new Rectangle(tx, (HeaderHeight - headerIcon.Height) / 2, headerIcon.Width, headerIcon.Height));
+                tx += headerIcon.Width + S(9);
+            }
+            TextRenderer.DrawText(g, "Smart Clipboard Settings", Fonts.Title, new Rectangle(tx, 0, Math.Max(0, btnClose.Left - tx - S(8)), HeaderHeight), t.Text, Gfx.Line);
+        }
+
+        // Route mouse wheel smoothly to scrollPane regardless of which child control is hovered
+        public bool PreFilterMessage(ref Message m)
+        {
+            if (m.Msg == 0x020A && Visible) // WM_MOUSEWHEEL
+            {
+                Point pt = scrollPane.PointToClient(Cursor.Position);
+                if (scrollPane.ClientRectangle.Contains(pt))
+                {
+                    int delta = (short)((long)m.WParam >> 16);
+                    scrollPane.ScrollBy(-delta / 120 * S(56));
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == Keys.Escape) { Close(); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            Application.AddMessageFilter(this);
+            LayoutPageStack();
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            Application.RemoveMessageFilter(this);
+            base.OnFormClosed(e);
+        }
+
+        // ---------- Sidebar & Pages ----------
 
         void BuildSidebar()
         {
@@ -142,7 +301,6 @@ namespace SmartClipboard
 
         void BuildTab(int tab)
         {
-            content.SuspendLayout();
             pageStack.SuspendLayout();
             pageStack.Controls.Clear();
             hotkeyStatus = null;
@@ -163,20 +321,18 @@ namespace SmartClipboard
 
             pageStack.ResumeLayout(true);
             LayoutPageStack();
-            content.ResumeLayout(true);
-            content.AutoScrollPosition = new Point(0, 0);
+            scrollPane.ResetScroll();
         }
 
         void LayoutPageStack()
         {
             int padX = S(24);
-            int padTop = S(16);
-            int availW = Math.Max(S(380), content.ClientSize.Width - padX * 2 - S(6));
+            int padTop = S(18);
+            int availW = Math.Max(S(380), scrollPane.ClientSize.Width - padX * 2 - scrollPane.ScrollbarWidth);
             pageStack.Left = padX;
-            pageStack.Top = padTop - content.VerticalScroll.Value;
             pageStack.Width = availW;
 
-            int y = 0;
+            int y = padTop;
             for (int i = 0; i < pageStack.Controls.Count; i++)
             {
                 Control c = pageStack.Controls[i];
@@ -191,7 +347,8 @@ namespace SmartClipboard
                 else if (c is Label) c.MaximumSize = new Size(availW, 0);
                 y += c.Height + botGap;
             }
-            pageStack.Height = Math.Max(S(40), y + S(12));
+            pageStack.Height = Math.Max(S(40), y + S(18));
+            scrollPane.UpdateScroll();
         }
 
         // ---------- Page 1: Appearance ----------
@@ -203,30 +360,30 @@ namespace SmartClipboard
             GroupHeader("Theme & Colors");
             var c1 = AddCard();
             c1.AddControl("Color theme", "Follow Windows or choose a built-in palette",
-                MakeCombo(AppSettings.ThemeNames, AppSettings.ThemeLabels, s.Theme.ToString(),
+                MakeSelect(AppSettings.ThemeNames, AppSettings.ThemeLabels, s.Theme.ToString(),
                     v => { s.Theme = (ThemeMode)Enum.Parse(typeof(ThemeMode), v); }, true));
 
             accentPicker = new AccentPicker(s, () => Changed(true));
-            c1.AddControl("Accent color", "Highlight color for active tabs, selection, and buttons", accentPicker);
+            c1.AddControl("Accent color", "Highlight color for active tabs, sliders, switches, and buttons", accentPicker);
 
             var opRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
-            var opacity = new TrackBar { Minimum = 60, Maximum = 100, TickFrequency = 10, SmallChange = 5, LargeChange = 10, Value = Math.Max(60, Math.Min(100, s.Opacity)), Width = S(180), AutoSize = false, Height = S(36), Margin = new Padding(0) };
-            opacityLabel = new Label { Text = opacity.Value + "%", AutoSize = true, Tag = "sub", Margin = new Padding(S(8), S(8), 0, 0) };
-            opacity.ValueChanged += (o, e) => { s.Opacity = opacity.Value; if (opacityLabel != null) opacityLabel.Text = opacity.Value + "%"; Changed(false); };
-            opRow.Controls.Add(opacity);
+            var slider = new ThemedSlider(60, 100, s.Opacity, 178);
+            opacityLabel = new Label { Text = slider.Value + "%", AutoSize = true, Tag = "sub", Margin = new Padding(S(8), S(6), 0, 0) };
+            slider.ValueChanged += v => { s.Opacity = v; if (opacityLabel != null) opacityLabel.Text = v + "%"; Changed(false); };
+            opRow.Controls.Add(slider);
             opRow.Controls.Add(opacityLabel);
             c1.AddControl("Window opacity", "Adjust transparency of the main clipboard window", opRow);
 
             GroupHeader("Layout & Typography");
             var c2 = AddCard();
             c2.AddControl("Card density", "Control spacing and preview lines per clipboard item",
-                MakeCombo(new[] { "Compact", "Comfortable", "Expanded" }, new[] { "Compact", "Comfortable", "Expanded" },
+                MakeSelect(new[] { "Compact", "Comfortable", "Expanded" }, new[] { "Compact", "Comfortable", "Expanded" },
                     s.Density.ToString(), v => { s.Density = (CardDensity)Enum.Parse(typeof(CardDensity), v); }, true));
             c2.AddControl("Corner style", "Sharp, standard rounded, or extra-rounded corners",
-                MakeCombo(new[] { "Sharp", "Rounded", "Pill" }, new[] { "Sharp", "Rounded", "Extra rounded" },
+                MakeSelect(new[] { "Sharp", "Rounded", "Pill" }, new[] { "Sharp", "Rounded", "Extra rounded" },
                     s.CornerStyle.ToString(), v => { s.CornerStyle = (CornerStyle)Enum.Parse(typeof(CornerStyle), v); }, true));
             c2.AddControl("Text size", "Scale UI and item preview typography",
-                MakeCombo(new[] { "Small", "Normal", "Large" }, new[] { "Small", "Normal", "Large" },
+                MakeSelect(new[] { "Small", "Normal", "Large" }, new[] { "Small", "Normal", "Large" },
                     s.FontScale.ToString(), v => { s.FontScale = (FontScale)Enum.Parse(typeof(FontScale), v); }, true));
 
             GroupHeader("Card Details & Window");
@@ -247,19 +404,20 @@ namespace SmartClipboard
             GroupHeader("Click & Multi-Paste");
             var c1 = AddCard();
             c1.AddControl("Clicking an item", "Choose whether left-click pastes or selects",
-                MakeCombo(new[] { "paste", "select" }, new[] { "Pastes right away", "Selects (double-click pastes)" },
+                MakeSelect(new[] { "paste", "select" }, new[] { "Pastes right away", "Selects (double-click pastes)" },
                     s.ClickToPaste ? "paste" : "select", v => s.ClickToPaste = v == "paste", false));
             c1.AddControl("Multi-paste order", "Order used when pasting several selected items",
-                MakeCombo(new[] { "selection", "list" }, new[] { "Selection order", "List order" },
+                MakeSelect(new[] { "selection", "list" }, new[] { "Selection order", "List order" },
                     s.SelectionOrder ? "selection" : "list", v => s.SelectionOrder = v == "selection", false));
             c1.AddControl("Multi-paste separator", "Inserted between multiple selected text items",
-                MakeCombo(AppSettings.SeparatorNames, AppSettings.SeparatorLabels, s.Separator, v =>
+                MakeSelect(AppSettings.SeparatorNames, AppSettings.SeparatorLabels, s.Separator, v =>
                 {
                     s.Separator = v;
-                    if (customSep != null) customSep.Enabled = v == "Custom";
+                    if (customSep != null) { customSep.InputEnabled = v == "Custom"; customSep.ApplyTheme(); }
                 }, false));
-            customSep = new TextBox { Text = (s.CustomSeparator ?? "").Replace("\r\n", "\\n").Replace("\t", "\\t"), Width = S(220), Enabled = s.Separator == "Custom" };
-            customSep.TextChanged += (o, e) => { s.CustomSeparator = customSep.Text.Replace("\\n", "\r\n").Replace("\\t", "\t"); Changed(false); };
+            customSep = new ThemedInput((s.CustomSeparator ?? "").Replace("\r\n", "\\n").Replace("\t", "\\t"), 220);
+            customSep.InputEnabled = s.Separator == "Custom";
+            customSep.Box.TextChanged += (o, e) => { s.CustomSeparator = customSep.Box.Text.Replace("\\n", "\r\n").Replace("\\t", "\t"); Changed(false); };
             c1.AddControl("Custom separator", "Use \\n for new line and \\t for tab", customSep);
 
             GroupHeader("Formatting & Window Behavior");
@@ -271,7 +429,7 @@ namespace SmartClipboard
             GroupHeader("File Paths");
             var c3 = AddCard();
             c3.AddControl("Path copy format", "Formatting used when copying or pasting file paths",
-                MakeCombo(new[] { "Standard", "Quoted", "ForwardSlashes" },
+                MakeSelect(new[] { "Standard", "Quoted", "ForwardSlashes" },
                     new[] { @"Standard (C:\folder\file.txt)", "Quoted (\"C:\\folder\\file.txt\")", "Forward slashes (C:/folder/file.txt)" },
                     s.PathFormat.ToString(), v => { s.PathFormat = (PathFormat)Enum.Parse(typeof(PathFormat), v); }, false));
             c3.AddToggle("Paste files as text paths", "Paste copied files as plain paths instead of file objects", s.PasteFilesAsPaths, v => { s.PasteFilesAsPaths = v; Changed(false); });
@@ -285,11 +443,11 @@ namespace SmartClipboard
 
             GroupHeader("Storage & Sorting");
             var c1 = AddCard();
-            var max = new NumericUpDown { Minimum = 1, Maximum = 5000, Increment = 10, Value = Math.Max(1, Math.Min(5000, s.MaxItems)), Width = S(110) };
-            max.ValueChanged += (o, e) => { s.MaxItems = (int)max.Value; Changed(false); };
+            var max = new ThemedNumber(1, 5000, 10, s.MaxItems, 132);
+            max.ValueChanged += v => { s.MaxItems = v; Changed(false); };
             c1.AddControl("Items to keep", "Oldest unpinned items are removed first; pinned items always stay", max);
             c1.AddControl("Default sort order", "Order items by recency or paste frequency",
-                MakeCombo(new[] { "Recent", "MostUsed" }, new[] { "Most recently copied", "Most frequently used" },
+                MakeSelect(new[] { "Recent", "MostUsed" }, new[] { "Most recently copied", "Most frequently used" },
                     s.SortBy.ToString(), v => { s.SortBy = (SortMode)Enum.Parse(typeof(SortMode), v); }, false));
             c1.AddToggle("Keep pinned items on top", "Always pin starred entries above regular history", s.PinnedOnTop, v => { s.PinnedOnTop = v; Changed(false); });
             c1.AddToggle("Remember history after restart", "Persist clipboard history locally on disk", s.PersistHistory, v => { s.PersistHistory = v; Changed(false); });
@@ -311,15 +469,14 @@ namespace SmartClipboard
             GroupHeader("Global Shortcut");
             var c1 = AddCard();
             var hk = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
-            hk.Controls.Add(Mod("Win", s.HotkeyWin, v => s.HotkeyWin = v));
-            hk.Controls.Add(Mod("Ctrl", s.HotkeyCtrl, v => s.HotkeyCtrl = v));
-            hk.Controls.Add(Mod("Alt", s.HotkeyAlt, v => s.HotkeyAlt = v));
-            hk.Controls.Add(Mod("Shift", s.HotkeyShift, v => s.HotkeyShift = v));
-            var key = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Width = S(86), Margin = new Padding(S(4), S(1), 0, 0) };
-            foreach (string k in HotkeyKeys) key.Items.Add(AppSettings.KeyLabel(k));
-            key.SelectedIndex = Math.Max(0, Array.IndexOf(HotkeyKeys, s.HotkeyKey));
-            key.SelectedIndexChanged += (o, e) => { s.HotkeyKey = HotkeyKeys[key.SelectedIndex]; Changed(false); };
-            hk.Controls.Add(key);
+            hk.Controls.Add(ModChip("Win", s.HotkeyWin, v => s.HotkeyWin = v));
+            hk.Controls.Add(ModChip("Ctrl", s.HotkeyCtrl, v => s.HotkeyCtrl = v));
+            hk.Controls.Add(ModChip("Alt", s.HotkeyAlt, v => s.HotkeyAlt = v));
+            hk.Controls.Add(ModChip("Shift", s.HotkeyShift, v => s.HotkeyShift = v));
+            var keyLabels = HotkeyKeys.Select(k => AppSettings.KeyLabel(k)).ToArray();
+            var keySel = new ThemedSelect(HotkeyKeys, keyLabels, s.HotkeyKey, 92) { Margin = new Padding(S(4), 0, 0, 0) };
+            keySel.SelectedChanged += v => { s.HotkeyKey = v; Changed(false); };
+            hk.Controls.Add(keySel);
             c1.AddFullWidth("Show / hide shortcut", "Press anywhere to open or close Smart Clipboard", hk);
             hotkeyStatus = new Label { AutoSize = true, Margin = new Padding(0) };
             c1.AddFullWidth(null, null, hotkeyStatus);
@@ -328,8 +485,8 @@ namespace SmartClipboard
             GroupHeader("Privacy");
             var c2 = AddCard();
             c2.AddToggle("Skip private content", "Ignore passwords and content marked private by password managers", s.RespectPrivacy, v => { s.RespectPrivacy = v; Changed(false); });
-            var ignored = new TextBox { Text = s.IgnoredApps, Width = S(220) };
-            ignored.TextChanged += (o, e) => { s.IgnoredApps = ignored.Text; Changed(false); };
+            var ignored = new ThemedInput(s.IgnoredApps, 220);
+            ignored.Box.TextChanged += (o, e) => { s.IgnoredApps = ignored.Box.Text; Changed(false); };
             c2.AddControl("Ignored apps", "Comma-separated names, e.g. KeePass, 1Password", ignored);
             c2.AddToggle("Pause capturing", "Temporarily stop recording new clipboard items", s.Paused, v => { s.Paused = v; Changed(false); });
 
@@ -349,28 +506,27 @@ namespace SmartClipboard
             var c1 = AddCard();
             string curGifProv = (string.IsNullOrEmpty(s.GifProvider) || s.GifProvider == "Tenor") ? "KLIPY" : s.GifProvider;
             c1.AddControl("GIF provider", "Tenor was discontinued by Google in 2026; KLIPY offers a free tier",
-                MakeCombo(new[] { "KLIPY", "GIPHY" }, new[] { "KLIPY (Free tier)", "GIPHY" }, curGifProv, v => s.GifProvider = v, false));
+                MakeSelect(new[] { "KLIPY", "GIPHY" }, new[] { "KLIPY (Free tier)", "GIPHY" }, curGifProv, v => s.GifProvider = v, false));
 
             var keyRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
-            var gifKey = new TextBox { Text = s.GifApiKey ?? "", Width = S(176), UseSystemPasswordChar = true, Margin = new Padding(0, S(2), S(6), 0) };
-            gifKey.TextChanged += (o, e) => { s.GifApiKey = gifKey.Text.Trim(); Changed(false); };
-            var revealBtn = MakeButton("Show", false);
-            revealBtn.Margin = new Padding(0);
+            var gifKey = new ThemedInput(s.GifApiKey ?? "", 162, true) { Margin = new Padding(0, 0, S(6), 0) };
+            gifKey.Box.TextChanged += (o, e) => { s.GifApiKey = gifKey.Box.Text.Trim(); Changed(false); };
+            var revealBtn = new ThemedButton("Show", ButtonKind.Subtle) { Margin = new Padding(0) };
             revealBtn.Click += (o, e) =>
             {
-                gifKey.UseSystemPasswordChar = !gifKey.UseSystemPasswordChar;
-                revealBtn.Text = gifKey.UseSystemPasswordChar ? "Show" : "Hide";
+                gifKey.Box.UseSystemPasswordChar = !gifKey.Box.UseSystemPasswordChar;
+                revealBtn.LabelText = gifKey.Box.UseSystemPasswordChar ? "Show" : "Hide";
             };
             keyRow.Controls.Add(gifKey);
             keyRow.Controls.Add(revealBtn);
             c1.AddControl("API key", "Optional — local GIFs always work offline without a key", keyRow);
 
             var links = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = new Padding(0) };
-            var klipyBtn = MakeButton("Get KLIPY key…", false);
+            var klipyBtn = new ThemedButton("Get KLIPY key…") { Margin = new Padding(0, 0, S(8), S(4)) };
             klipyBtn.Click += (o, e) => { try { Process.Start(new ProcessStartInfo("https://partner.klipy.com") { UseShellExecute = true }); } catch { } };
-            var giphyBtn = MakeButton("Get GIPHY key…", false);
+            var giphyBtn = new ThemedButton("Get GIPHY key…") { Margin = new Padding(0, 0, S(8), S(4)) };
             giphyBtn.Click += (o, e) => { try { Process.Start(new ProcessStartInfo("https://developers.giphy.com") { UseShellExecute = true }); } catch { } };
-            var gifFolderBtn = MakeButton("Open local GIFs folder", false);
+            var gifFolderBtn = new ThemedButton("Open local GIFs folder") { Margin = new Padding(0, 0, S(8), S(4)) };
             gifFolderBtn.Click += (o, e) => { try { Directory.CreateDirectory(GifPanel.LocalGifsDir); Process.Start("explorer.exe", "\"" + GifPanel.LocalGifsDir + "\""); } catch { } };
             links.Controls.Add(klipyBtn);
             links.Controls.Add(giphyBtn);
@@ -410,11 +566,11 @@ namespace SmartClipboard
             GroupHeader("Maintenance");
             var c2 = AddCard();
             var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = new Padding(0) };
-            var exportBtn = MakeButton("Export text history…", false);
+            var exportBtn = new ThemedButton("Export text history…") { Margin = new Padding(0, 0, S(8), S(6)) };
             exportBtn.Click += (o, e) => { if (exportHistory != null) exportHistory(); };
-            var folderBtn = MakeButton("Open data folder", false);
+            var folderBtn = new ThemedButton("Open data folder") { Margin = new Padding(0, 0, S(8), S(6)) };
             folderBtn.Click += (o, e) => { try { Process.Start("explorer.exe", "\"" + Program.DataDir + "\""); } catch { } };
-            var resetBtn = MakeButton("Reset appearance", false);
+            var resetBtn = new ThemedButton("Reset appearance") { Margin = new Padding(0, 0, S(8), S(6)) };
             resetBtn.Click += (o, e) =>
             {
                 s.Theme = ThemeMode.System;
@@ -429,8 +585,7 @@ namespace SmartClipboard
                 s.ShowMetadata = true;
                 Changed(true);
             };
-            var clearBtn = MakeButton("Clear unpinned history", false);
-            clearBtn.Tag = "dangerbtn";
+            var clearBtn = new ThemedButton("Clear unpinned history", ButtonKind.Danger) { Margin = new Padding(0, 0, S(8), S(6)) };
             clearBtn.Click += (o, e) =>
             {
                 if (MessageBox.Show(this, "Delete all clipboard history except pinned items?", "Smart Clipboard",
@@ -460,11 +615,7 @@ namespace SmartClipboard
                 new[] { "Ctrl + P / Middle-click", "Pin clipboard item / favorite extra item" },
                 new[] { "Ctrl + 1..9", "Quick paste item 1–9" }
             };
-            foreach (var p in pairs)
-            {
-                var kLbl = new Label { Text = p[0], AutoSize = true, Font = Fonts.Mono, Tag = "accent" };
-                c3.AddShortcutRow(p[0], p[1]);
-            }
+            foreach (var p in pairs) c3.AddShortcutRow(p[0], p[1]);
         }
 
         void UpdateStats()
@@ -513,32 +664,18 @@ namespace SmartClipboard
             return c;
         }
 
-        ComboBox MakeCombo(string[] values, string[] labels, string current, Action<string> set, bool rethemes)
+        ThemedSelect MakeSelect(string[] values, string[] labels, string current, Action<string> set, bool rethemes)
         {
-            var cb = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Width = S(220) };
-            cb.Items.AddRange(labels);
-            cb.SelectedIndex = Math.Max(0, Array.IndexOf(values, current));
-            cb.SelectedIndexChanged += (o, e) => { set(values[cb.SelectedIndex]); Changed(rethemes); };
-            return cb;
+            var sel = new ThemedSelect(values, labels, current, 224);
+            sel.SelectedChanged += v => { set(v); Changed(rethemes); };
+            return sel;
         }
 
-        Button MakeButton(string text, bool primary)
+        ThemedChipToggle ModChip(string text, bool value, Action<bool> set)
         {
-            return new Button
-            {
-                Text = text, AutoSize = true, FlatStyle = FlatStyle.Flat,
-                Padding = new Padding(S(10), S(4), S(10), S(4)),
-                Margin = new Padding(0, 0, S(8), S(6)),
-                Tag = primary ? "primary" : null,
-                Cursor = Cursors.Hand
-            };
-        }
-
-        CheckBox Mod(string text, bool value, Action<bool> set)
-        {
-            var cb = new CheckBox { Text = text, Checked = value, AutoSize = true, Margin = new Padding(0, S(4), S(10), 0) };
-            cb.CheckedChanged += (o, e) => { set(cb.Checked); Changed(false); };
-            return cb;
+            var ch = new ThemedChipToggle(text, value) { Margin = new Padding(0, 0, S(6), 0) };
+            ch.Toggled += () => { set(ch.Checked); Changed(false); };
+            return ch;
         }
 
         void Changed(bool rethemes)
@@ -558,34 +695,26 @@ namespace SmartClipboard
             hotkeyStatus.Tag = ok ? "sub" : "danger";
         }
 
-        protected override void OnHandleCreated(EventArgs e)
-        {
-            base.OnHandleCreated(e);
-            Native.SetDwm(Handle, Native.DWMWA_USE_IMMERSIVE_DARK_MODE, Theme.Current.Dark ? 1 : 0);
-        }
-
-        protected override void OnShown(EventArgs e)
-        {
-            base.OnShown(e);
-            LayoutPageStack();
-            ActiveControl = (Control)AcceptButton;
-        }
-
         void ApplyTheme()
         {
             Theme t = Theme.Current;
-            if (IsHandleCreated) Native.SetDwm(Handle, Native.DWMWA_USE_IMMERSIVE_DARK_MODE, t.Dark ? 1 : 0);
+            ApplyDwm();
             Font = Fonts.Ui;
             BackColor = t.Bg;
             ForeColor = t.Text;
+            header.BackColor = t.HeaderBg;
+            btnClose.BgOverride = t.HeaderBg;
             sidebar.BackColor = t.HeaderBg;
             footer.BackColor = t.HeaderBg;
-            content.BackColor = t.Bg;
+            scrollPane.BackColor = t.Bg;
             pageStack.BackColor = t.Bg;
-            ThemeControls(content, t);
+            ThemeControls(scrollPane, t);
             ThemeControls(footer, t);
             foreach (var nb in navButtons) nb.Invalidate();
             if (accentPicker != null) accentPicker.Invalidate();
+            header.Invalidate(true);
+            footer.Invalidate(true);
+            scrollPane.Invalidate(true);
             Invalidate(true);
         }
 
@@ -593,49 +722,35 @@ namespace SmartClipboard
         {
             foreach (Control c in parent.Controls)
             {
-                if (c is AccentPicker) { c.BackColor = parent.BackColor; c.Invalidate(); continue; }
-                if (c is ToggleSwitch) { c.BackColor = parent.BackColor; c.Invalidate(); continue; }
+                if (c is ThemedInput) { ((ThemedInput)c).ApplyTheme(); continue; }
+                if (c is ThemedNumber) { ((ThemedNumber)c).ApplyTheme(); continue; }
+                if (c is FlatControl) { c.BackColor = parent.BackColor; c.Invalidate(); continue; }
                 if (c is SettingsCard) { c.BackColor = t.Surface; ThemeControls(c, t); c.Invalidate(); continue; }
                 string tag = c.Tag as string;
-                if (c is TextBox || c is ComboBox || c is NumericUpDown)
-                {
-                    c.BackColor = t.Input;
-                    c.ForeColor = t.Text;
-                }
-                else if (c is Button)
-                {
-                    var b = (Button)c;
-                    bool primary = tag == "primary";
-                    bool danger = tag == "dangerbtn";
-                    b.BackColor = primary ? t.Accent : t.SurfaceHover;
-                    b.ForeColor = primary ? t.AccentText : danger ? t.Danger : t.Text;
-                    b.FlatAppearance.BorderColor = primary ? t.Accent : t.Border;
-                    b.FlatAppearance.MouseOverBackColor = primary ? Theme.Blend(t.Accent, t.Text, 0.12f) : Theme.Blend(t.SurfaceHover, t.Text, 0.06f);
-                }
-                else
-                {
-                    c.BackColor = parent.BackColor;
-                    c.ForeColor = tag == "accent" ? t.Accent : tag == "sub" ? t.SubText : tag == "danger" ? t.Danger : t.Text;
-                }
+                c.BackColor = parent.BackColor;
+                c.ForeColor = tag == "accent" ? t.Accent : tag == "sub" ? t.SubText : tag == "danger" ? t.Danger : t.Text;
                 if (tag == "pagetitle") c.Font = pageTitleFont;
                 else if (tag == "groupheader") c.Font = Fonts.UiSemi;
                 else if (tag == "rowtitle") c.Font = Fonts.Ui;
                 else if (tag == "sub") c.Font = Fonts.UiSmall;
                 else if (tag == "mono") c.Font = Fonts.Mono;
-                else if (!(c is Button)) c.Font = Fonts.Ui;
+                else c.Font = Fonts.Ui;
                 ThemeControls(c, t);
             }
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing && pageTitleFont != null) pageTitleFont.Dispose();
+            if (disposing)
+            {
+                if (pageTitleFont != null) pageTitleFont.Dispose();
+                if (headerIcon != null) headerIcon.Dispose();
+            }
             base.Dispose(disposing);
         }
 
         // ---------- Custom Settings Controls ----------
 
-        /// <summary>Rounded Windows 11 settings card containing cleanly separated rows.</summary>
         class SettingsCard : Panel
         {
             class RowDef
@@ -711,13 +826,12 @@ namespace SmartClipboard
                 for (int i = 0; i < rows.Count; i++)
                 {
                     RowDef r = rows[i];
-                    if (i > 0) r.DividerY = y;
-                    else r.DividerY = -1;
+                    r.DividerY = i > 0 ? y : -1;
 
                     int rowTop = y + padY;
                     if (r.Shortcut)
                     {
-                        int keyW = S(178);
+                        int keyW = S(182);
                         r.Title.Location = new Point(padX, rowTop);
                         r.Right.MaximumSize = new Size(Math.Max(S(120), width - padX * 2 - keyW), 0);
                         r.Right.Location = new Point(padX + keyW, rowTop + S(1));
@@ -742,8 +856,7 @@ namespace SmartClipboard
                         }
                         if (r.Right != null)
                         {
-                            if (r.Right is Label) r.Right.MaximumSize = new Size(innerW, 0);
-                            else if (r.Right is FlowLayoutPanel) r.Right.MaximumSize = new Size(innerW, 0);
+                            if (r.Right is Label || r.Right is FlowLayoutPanel) r.Right.MaximumSize = new Size(innerW, 0);
                             r.Right.Location = new Point(padX, cy);
                             cy += r.Right.Height;
                         }
@@ -791,7 +904,6 @@ namespace SmartClipboard
             }
         }
 
-        /// <summary>Fluent Windows 11 pill toggle switch.</summary>
         class ToggleSwitch : FlatControl
         {
             public bool Checked;
@@ -969,6 +1081,19 @@ namespace SmartClipboard
         }
     }
 
+    internal static class DialogTheme
+    {
+        public static void ApplyDwm(IntPtr handle)
+        {
+            Theme t = Theme.Current;
+            Native.SetDwm(handle, Native.DWMWA_USE_IMMERSIVE_DARK_MODE, t.Dark ? 1 : 0);
+            Native.SetDwm(handle, Native.DWMWA_WINDOW_CORNER_PREFERENCE, 2);
+            Native.SetDwm(handle, Native.DWMWA_CAPTION_COLOR, Theme.ColorRef(t.HeaderBg));
+            Native.SetDwm(handle, Native.DWMWA_TEXT_COLOR, Theme.ColorRef(t.Text));
+            Native.SetDwm(handle, Native.DWMWA_BORDER_COLOR, Theme.ColorRef(t.Border));
+        }
+    }
+
     /// <summary>Editor for changing a text item or creating a new snippet.</summary>
     internal class EditForm : Form
     {
@@ -992,14 +1117,11 @@ namespace SmartClipboard
             BackColor = t.Bg;
             ForeColor = t.Text;
 
-            var topBar = new Panel { Dock = DockStyle.Top, Height = Theme.S(42), Padding = new Padding(Theme.S(14), Theme.S(8), Theme.S(14), Theme.S(4)) };
-            var lblHint = new Label { Text = "Label (optional):", AutoSize = true, Dock = DockStyle.Left, ForeColor = t.SubText, TextAlign = ContentAlignment.MiddleLeft };
-            LabelBox = new TextBox
-            {
-                Text = initialLabel ?? "", Dock = DockStyle.Fill, Font = Fonts.Ui, BackColor = t.Input, ForeColor = t.Text,
-                BorderStyle = BorderStyle.FixedSingle
-            };
-            topBar.Controls.Add(LabelBox);
+            var topBar = new Panel { Dock = DockStyle.Top, Height = Theme.S(46), Padding = new Padding(Theme.S(14), Theme.S(8), Theme.S(14), Theme.S(6)) };
+            var lblHint = new Label { Text = "Label (optional):  ", AutoSize = true, Dock = DockStyle.Left, ForeColor = t.SubText, TextAlign = ContentAlignment.MiddleLeft };
+            var lblWrap = new ThemedInput(initialLabel ?? "", 200) { Dock = DockStyle.Fill };
+            LabelBox = lblWrap.Box;
+            topBar.Controls.Add(lblWrap);
             topBar.Controls.Add(lblHint);
 
             Box = new TextBox
@@ -1007,22 +1129,22 @@ namespace SmartClipboard
                 Multiline = true, ScrollBars = ScrollBars.Both, WordWrap = false, AcceptsReturn = true, AcceptsTab = true,
                 Dock = DockStyle.Fill, Text = text ?? "", Font = Fonts.Mono, BackColor = t.Input, ForeColor = t.Text, BorderStyle = BorderStyle.None
             };
-            var holder = new Panel { Dock = DockStyle.Fill, Padding = new Padding(Theme.S(14), Theme.S(8), Theme.S(14), 0) };
+            var holder = new Panel { Dock = DockStyle.Fill, Padding = new Padding(Theme.S(14), Theme.S(6), Theme.S(14), 0) };
             holder.Controls.Add(Box);
 
-            var footer = new Panel { Dock = DockStyle.Bottom, Height = Theme.S(50), Padding = new Padding(Theme.S(14), Theme.S(10), Theme.S(14), Theme.S(10)) };
+            var footer = new Panel { Dock = DockStyle.Bottom, Height = Theme.S(52), Padding = new Padding(Theme.S(14), Theme.S(10), Theme.S(14), Theme.S(10)) };
             countLabel = new Label { AutoSize = true, Dock = DockStyle.Left, ForeColor = t.SubText, Font = Fonts.UiSmall, TextAlign = ContentAlignment.MiddleLeft };
             var right = new FlowLayoutPanel { Dock = DockStyle.Right, FlowDirection = FlowDirection.RightToLeft, AutoSize = true, WrapContents = false };
-            var save = new Button { Text = "Save", DialogResult = DialogResult.OK, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = t.Accent, ForeColor = t.AccentText, Padding = new Padding(Theme.S(12), Theme.S(3), Theme.S(12), Theme.S(3)) };
-            save.FlatAppearance.BorderColor = t.Accent;
-            var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = t.Surface, ForeColor = t.Text, Padding = new Padding(Theme.S(12), Theme.S(3), Theme.S(12), Theme.S(3)) };
-            cancel.FlatAppearance.BorderColor = t.Border;
+            var save = new ThemedButton("Save", ButtonKind.Primary) { Margin = new Padding(Theme.S(8), 0, 0, 0) };
+            save.Click += (o, e) => { DialogResult = DialogResult.OK; Close(); };
+            var cancel = new ThemedButton("Cancel", ButtonKind.Subtle) { Margin = new Padding(0) };
+            cancel.Click += (o, e) => { DialogResult = DialogResult.Cancel; Close(); };
             right.Controls.Add(save);
             right.Controls.Add(cancel);
 
             if (showSnippetOptions)
             {
-                PinBox = new CheckBox { Text = "Pin snippet", Checked = true, AutoSize = true, ForeColor = t.Text, Margin = new Padding(0, Theme.S(5), Theme.S(12), 0) };
+                PinBox = new CheckBox { Text = "Pin snippet", Checked = true, AutoSize = true, ForeColor = t.Text, Margin = new Padding(0, Theme.S(6), Theme.S(12), 0) };
                 right.Controls.Add(PinBox);
             }
 
@@ -1031,7 +1153,6 @@ namespace SmartClipboard
             Controls.Add(holder);
             Controls.Add(topBar);
             Controls.Add(footer);
-            CancelButton = cancel;
 
             Box.TextChanged += (o, e) => UpdateCounts();
             Box.KeyDown += (o, e) => { if (e.Control && e.KeyCode == Keys.Enter) { DialogResult = DialogResult.OK; Close(); } };
@@ -1045,10 +1166,16 @@ namespace SmartClipboard
             countLabel.Text = s.Length.ToString("N0") + " chars  ·  " + lines + (lines == 1 ? " line" : " lines") + "  ·  Ctrl+Enter to save";
         }
 
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            Native.SetDwm(Handle, Native.DWMWA_USE_IMMERSIVE_DARK_MODE, Theme.Current.Dark ? 1 : 0);
+            DialogTheme.ApplyDwm(Handle);
         }
     }
 
@@ -1070,33 +1197,35 @@ namespace SmartClipboard
             StartPosition = FormStartPosition.CenterScreen;
             TopMost = true;
             ShowInTaskbar = false;
-            ClientSize = new Size(Theme.S(380), Theme.S(136));
+            ClientSize = new Size(Theme.S(390), Theme.S(142));
             BackColor = t.Bg;
             ForeColor = t.Text;
 
             var lbl = new Label { Text = "Label (leave empty to remove):", AutoSize = true, Location = new Point(Theme.S(16), Theme.S(14)), ForeColor = t.SubText };
-            Box = new TextBox
-            {
-                Text = current ?? "", Location = new Point(Theme.S(16), Theme.S(38)), Width = Theme.S(348),
-                BackColor = t.Input, ForeColor = t.Text, Font = Fonts.Ui
-            };
-            var btnFlow = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = Theme.S(48), FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(Theme.S(16), Theme.S(8), Theme.S(16), Theme.S(10)), WrapContents = false };
-            var ok = new Button { Text = "Save", DialogResult = DialogResult.OK, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = t.Accent, ForeColor = t.AccentText, Padding = new Padding(Theme.S(10), Theme.S(2), Theme.S(10), Theme.S(2)), Margin = new Padding(Theme.S(8), 0, 0, 0) };
-            ok.FlatAppearance.BorderColor = t.Accent;
-            var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = t.Surface, ForeColor = t.Text, Padding = new Padding(Theme.S(10), Theme.S(2), Theme.S(10), Theme.S(2)), Margin = new Padding(0) };
-            cancel.FlatAppearance.BorderColor = t.Border;
+            var inp = new ThemedInput(current ?? "", 358) { Location = new Point(Theme.S(16), Theme.S(38)) };
+            Box = inp.Box;
+            var btnFlow = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = Theme.S(50), FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(Theme.S(16), Theme.S(8), Theme.S(16), Theme.S(10)), WrapContents = false };
+            var ok = new ThemedButton("Save", ButtonKind.Primary) { Margin = new Padding(Theme.S(8), 0, 0, 0) };
+            ok.Click += (o, e) => { DialogResult = DialogResult.OK; Close(); };
+            var cancel = new ThemedButton("Cancel", ButtonKind.Subtle) { Margin = new Padding(0) };
+            cancel.Click += (o, e) => { DialogResult = DialogResult.Cancel; Close(); };
             btnFlow.Controls.Add(ok);
             btnFlow.Controls.Add(cancel);
 
-            Controls.AddRange(new Control[] { lbl, Box, btnFlow });
-            AcceptButton = ok;
-            CancelButton = cancel;
+            Controls.AddRange(new Control[] { lbl, inp, btnFlow });
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == Keys.Enter) { DialogResult = DialogResult.OK; Close(); return true; }
+            if (keyData == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
         }
 
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            Native.SetDwm(Handle, Native.DWMWA_USE_IMMERSIVE_DARK_MODE, Theme.Current.Dark ? 1 : 0);
+            DialogTheme.ApplyDwm(Handle);
         }
     }
 
@@ -1119,35 +1248,42 @@ namespace SmartClipboard
             StartPosition = FormStartPosition.CenterScreen;
             TopMost = true;
             ShowInTaskbar = false;
-            ClientSize = new Size(Theme.S(390), Theme.S(210));
+            ClientSize = new Size(Theme.S(400), Theme.S(224));
             BackColor = t.Bg;
             ForeColor = t.Text;
 
             var lblVal = new Label { Text = "Content (paste or type your " + kindLabel + "):", AutoSize = true, Location = new Point(Theme.S(16), Theme.S(14)), ForeColor = t.SubText };
-            ValueBox = new TextBox { Location = new Point(Theme.S(16), Theme.S(36)), Width = Theme.S(358), BackColor = t.Input, ForeColor = t.Text, Font = Fonts.Ui };
+            var valInp = new ThemedInput("", 368) { Location = new Point(Theme.S(16), Theme.S(36)) };
+            ValueBox = valInp.Box;
 
-            var lblName = new Label { Text = "Name / search keyword (optional):", AutoSize = true, Location = new Point(Theme.S(16), Theme.S(74)), ForeColor = t.SubText };
-            NameBox = new TextBox { Location = new Point(Theme.S(16), Theme.S(96)), Width = Theme.S(358), BackColor = t.Input, ForeColor = t.Text, Font = Fonts.Ui };
+            var lblName = new Label { Text = "Name / search keyword (optional):", AutoSize = true, Location = new Point(Theme.S(16), Theme.S(78)), ForeColor = t.SubText };
+            var nameInp = new ThemedInput("", 368) { Location = new Point(Theme.S(16), Theme.S(100)) };
+            NameBox = nameInp.Box;
 
-            FavBox = new CheckBox { Text = "Also add to favorites", Checked = true, AutoSize = true, Location = new Point(Theme.S(16), Theme.S(134)), ForeColor = t.Text };
+            FavBox = new CheckBox { Text = "Also add to favorites", Checked = true, AutoSize = true, Location = new Point(Theme.S(16), Theme.S(142)), ForeColor = t.Text };
 
-            var btnFlow = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = Theme.S(48), FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(Theme.S(16), Theme.S(8), Theme.S(16), Theme.S(10)), WrapContents = false };
-            var ok = new Button { Text = "Save", DialogResult = DialogResult.OK, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = t.Accent, ForeColor = t.AccentText, Padding = new Padding(Theme.S(10), Theme.S(2), Theme.S(10), Theme.S(2)), Margin = new Padding(Theme.S(8), 0, 0, 0) };
-            ok.FlatAppearance.BorderColor = t.Accent;
-            var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = t.Surface, ForeColor = t.Text, Padding = new Padding(Theme.S(10), Theme.S(2), Theme.S(10), Theme.S(2)), Margin = new Padding(0) };
-            cancel.FlatAppearance.BorderColor = t.Border;
+            var btnFlow = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = Theme.S(50), FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(Theme.S(16), Theme.S(8), Theme.S(16), Theme.S(10)), WrapContents = false };
+            var ok = new ThemedButton("Save", ButtonKind.Primary) { Margin = new Padding(Theme.S(8), 0, 0, 0) };
+            ok.Click += (o, e) => { DialogResult = DialogResult.OK; Close(); };
+            var cancel = new ThemedButton("Cancel", ButtonKind.Subtle) { Margin = new Padding(0) };
+            cancel.Click += (o, e) => { DialogResult = DialogResult.Cancel; Close(); };
             btnFlow.Controls.Add(ok);
             btnFlow.Controls.Add(cancel);
 
-            Controls.AddRange(new Control[] { lblVal, ValueBox, lblName, NameBox, FavBox, btnFlow });
-            AcceptButton = ok;
-            CancelButton = cancel;
+            Controls.AddRange(new Control[] { lblVal, valInp, lblName, nameInp, FavBox, btnFlow });
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == Keys.Enter) { DialogResult = DialogResult.OK; Close(); return true; }
+            if (keyData == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
         }
 
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            Native.SetDwm(Handle, Native.DWMWA_USE_IMMERSIVE_DARK_MODE, Theme.Current.Dark ? 1 : 0);
+            DialogTheme.ApplyDwm(Handle);
         }
     }
 }
