@@ -637,12 +637,7 @@ namespace SmartClipboard
             g.Clear(t.Bg);
             RecalcLayout();
 
-            // Top action strip
-            DrawActionBtn(g, btnAddR, "+ Add GIF", hoverBtn == 0, false);
-            DrawActionBtn(g, btnFolderR, "GIFs folder", hoverBtn == 1, false);
-            bool hasKey = !string.IsNullOrWhiteSpace(settings.GifApiKey);
-            DrawActionBtn(g, btnApiR, hasKey ? (settings.GifProvider + " API") : "Set GIF API", hoverBtn == 2, !hasKey);
-
+            // Top action strip (painted after scroll area or clipped cleanly)
             int viewTop = TopBarHeight;
             int viewH = Math.Max(0, Height - viewTop - FooterHeight);
 
@@ -671,7 +666,7 @@ namespace SmartClipboard
                     }
                     else
                     {
-                        TextRenderer.DrawText(g, ge.Loading ? "Loading…" : "GIF", Fonts.UiSmall, r, t.SubText, Gfx.Center);
+                        TextRenderer.DrawText(g, ge.Loading ? "Loading…" : "GIF", Fonts.UiSmall, r, t.SubText, Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
                     }
                     Gfx.DrawRound(g, hov ? t.Accent : t.Border, r, t.SmallRadius, hov ? 1.8f : 1f);
 
@@ -679,7 +674,7 @@ namespace SmartClipboard
                     {
                         var badge = new Rectangle(r.X + S(5), r.Bottom - S(20), Math.Min(r.Width - S(10), S(48)), S(16));
                         Gfx.FillRound(g, Color.FromArgb(180, 20, 20, 24), badge, S(4));
-                        TextRenderer.DrawText(g, "LOCAL", Fonts.UiSmall, badge, Color.White, Gfx.Center);
+                        TextRenderer.DrawText(g, "LOCAL", Fonts.UiSmall, badge, Color.White, Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
                     }
                 }
 
@@ -687,6 +682,13 @@ namespace SmartClipboard
                 if (!tr.IsEmpty) Gfx.FillRound(g, draggingThumb ? t.Accent : t.Track, tr, S(2));
                 g.Restore(st);
             }
+
+            // Top action strip (opaque background prevents any scroll bleed)
+            using (var bg = new SolidBrush(t.Bg)) g.FillRectangle(bg, 0, 0, Width, TopBarHeight);
+            DrawActionBtn(g, btnAddR, "+ Add GIF", hoverBtn == 0, false);
+            DrawActionBtn(g, btnFolderR, "GIFs folder", hoverBtn == 1, false);
+            bool hasKey = !string.IsNullOrWhiteSpace(settings.GifApiKey);
+            DrawActionBtn(g, btnApiR, hasKey ? (settings.GifProvider + " API") : "Set GIF API", hoverBtn == 2, !hasKey);
 
             // Footer hint
             int fy = Height - FooterHeight;

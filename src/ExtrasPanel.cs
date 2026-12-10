@@ -384,45 +384,7 @@ namespace SmartClipboard
             g.Clear(t.Bg);
             RecalcLayout();
 
-            // 1. Top category tab bar
-            if (HasTabs)
-            {
-                var tabClip = g.Save();
-                g.SetClip(new Rectangle(0, 0, Width, TabBarHeight));
-                bool isEmojiTabs = mode == AppMode.Emoji && tabIcons != null && tabIcons.Length == tabLabels.Length;
-
-                for (int i = 0; i < tabRects.Count; i++)
-                {
-                    Rectangle r = tabRects[i];
-                    r.Offset(-tabScrollX, 0);
-                    if (r.Right < 0 || r.Left > Width) continue;
-
-                    bool sel = i == activeTab;
-                    bool hov = i == hoverTab;
-                    if (sel) Gfx.FillRound(g, t.SurfaceSel, r, t.SmallRadius);
-                    else if (hov) Gfx.FillRound(g, t.SurfaceHover, r, t.SmallRadius);
-
-                    if (isEmojiTabs)
-                    {
-                        Gfx.Glyph(g, tabIcons[i], Fonts.Icon, sel ? t.Accent : (hov ? t.Text : t.SubText), r);
-                    }
-                    else
-                    {
-                        TextRenderer.DrawText(g, tabLabels[i], sel ? Fonts.UiSemi : Fonts.UiSmall, r, sel ? t.Accent : (hov ? t.Text : t.SubText), Gfx.Center);
-                    }
-
-                    if (sel)
-                    {
-                        int uw = Math.Max(S(14), r.Width - S(10));
-                        var ul = new Rectangle(r.X + (r.Width - uw) / 2, r.Bottom - S(2), uw, S(2));
-                        Gfx.FillRound(g, t.Accent, ul, S(1));
-                    }
-                }
-                g.Restore(tabClip);
-                using (var p = new Pen(t.Border)) g.DrawLine(p, padX, TabBarHeight - 1, Width - padX, TabBarHeight - 1);
-            }
-
-            // 2. Scrollable content area with section separators
+            // 1. Scrollable content area with section separators (painted BEFORE top/bottom bars so GDI text can never bleed over chrome)
             int viewTop = TabBarHeight;
             int viewH = Math.Max(0, Height - viewTop - PreviewBarHeight);
 
@@ -457,7 +419,7 @@ namespace SmartClipboard
                         {
                             Size sz = TextRenderer.MeasureText(g, sec.Title, Fonts.UiSmall, Size.Empty, TextFormatFlags.NoPadding);
                             var hr = new Rectangle(padX + S(2), hy, sz.Width + S(8), SectionHeaderHeight);
-                            TextRenderer.DrawText(g, sec.Title, Fonts.UiSmall, hr, t.SubText, Gfx.Line);
+                            TextRenderer.DrawText(g, sec.Title, Fonts.UiSmall, hr, t.SubText, Gfx.Line | TextFormatFlags.PreserveGraphicsClipping);
                             int lineX = hr.Right + S(6);
                             int lineY = hy + SectionHeaderHeight / 2;
                             if (lineX < Width - S(16))
@@ -491,23 +453,23 @@ namespace SmartClipboard
                             if (mode == AppMode.Emoji)
                             {
                                 if (!ColorEmoji.Draw(g, it.Value, rect, emojiFontPx, t.Text))
-                                    TextRenderer.DrawText(g, it.Value, Fonts.EmojiFont, rect, t.Text, Gfx.Center);
+                                    TextRenderer.DrawText(g, it.Value, Fonts.EmojiFont, rect, t.Text, Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
                             }
                             else if (mode == AppMode.Symbols)
                             {
-                                TextRenderer.DrawText(g, it.Value, Fonts.SymbolFont, rect, t.Text, Gfx.Center);
+                                TextRenderer.DrawText(g, it.Value, Fonts.SymbolFont, rect, t.Text, Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
                             }
                             else if (mode == AppMode.Kaomoji)
                             {
                                 var padR = new Rectangle(rect.X + S(6), rect.Y + S(2), rect.Width - S(12), rect.Height - S(4));
-                                TextRenderer.DrawText(g, it.Value, Fonts.Ui, padR, t.Text, Gfx.Center);
+                                TextRenderer.DrawText(g, it.Value, Fonts.Ui, padR, t.Text, Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
                             }
                             else // Fancy
                             {
                                 var labelR = new Rectangle(rect.X + S(10), rect.Y + S(5), rect.Width - S(20), S(16));
                                 var valR = new Rectangle(rect.X + S(10), rect.Y + S(21), rect.Width - S(20), rect.Height - S(25));
-                                TextRenderer.DrawText(g, it.Name, Fonts.UiSmall, labelR, hov ? t.Accent : t.SubText, Gfx.Line);
-                                TextRenderer.DrawText(g, it.Value, Fonts.UiSemi, valR, t.Text, Gfx.Line);
+                                TextRenderer.DrawText(g, it.Name, Fonts.UiSmall, labelR, hov ? t.Accent : t.SubText, Gfx.Line | TextFormatFlags.PreserveGraphicsClipping);
+                                TextRenderer.DrawText(g, it.Value, Fonts.UiSemi, valR, t.Text, Gfx.Line | TextFormatFlags.PreserveGraphicsClipping);
                             }
                         }
                     }
@@ -516,6 +478,45 @@ namespace SmartClipboard
                 Rectangle tr = ThumbRect();
                 if (!tr.IsEmpty) Gfx.FillRound(g, draggingThumb ? t.Accent : t.Track, tr, S(2));
                 g.Restore(clipState);
+            }
+
+            // 2. Top category tab bar (opaque background covers any partial top overflow cleanly)
+            if (HasTabs)
+            {
+                using (var bg = new SolidBrush(t.Bg)) g.FillRectangle(bg, 0, 0, Width, TabBarHeight);
+                var tabClip = g.Save();
+                g.SetClip(new Rectangle(0, 0, Width, TabBarHeight));
+                bool isEmojiTabs = mode == AppMode.Emoji && tabIcons != null && tabIcons.Length == tabLabels.Length;
+
+                for (int i = 0; i < tabRects.Count; i++)
+                {
+                    Rectangle r = tabRects[i];
+                    r.Offset(-tabScrollX, 0);
+                    if (r.Right < 0 || r.Left > Width) continue;
+
+                    bool sel = i == activeTab;
+                    bool hov = i == hoverTab;
+                    if (sel) Gfx.FillRound(g, t.SurfaceSel, r, t.SmallRadius);
+                    else if (hov) Gfx.FillRound(g, t.SurfaceHover, r, t.SmallRadius);
+
+                    if (isEmojiTabs)
+                    {
+                        Gfx.Glyph(g, tabIcons[i], Fonts.Icon, sel ? t.Accent : (hov ? t.Text : t.SubText), r);
+                    }
+                    else
+                    {
+                        TextRenderer.DrawText(g, tabLabels[i], sel ? Fonts.UiSemi : Fonts.UiSmall, r, sel ? t.Accent : (hov ? t.Text : t.SubText), Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
+                    }
+
+                    if (sel)
+                    {
+                        int uw = Math.Max(S(14), r.Width - S(10));
+                        var ul = new Rectangle(r.X + (r.Width - uw) / 2, r.Bottom - S(2), uw, S(2));
+                        Gfx.FillRound(g, t.Accent, ul, S(1));
+                    }
+                }
+                g.Restore(tabClip);
+                using (var p = new Pen(t.Border)) g.DrawLine(p, padX, TabBarHeight - 1, Width - padX, TabBarHeight - 1);
             }
 
             // 3. Bottom hover / hint strip (with full-color preview icon when hovering an emoji or tab!)
