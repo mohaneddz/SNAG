@@ -95,6 +95,7 @@ namespace SmartClipboard
                 t.Accent = SystemAccent(dark);
 
             t.AccentText = Luma(t.Accent) > 0.55 ? Color.Black : Color.White;
+            t.Success = t.Accent;
             t.SurfaceHover = dark ? Blend(t.Surface, Color.White, 0.06f) : Blend(t.Surface, t.Accent, 0.05f);
             t.SurfaceSel = Blend(t.Surface, t.Accent, dark ? 0.22f : 0.13f);
             return t;
@@ -156,29 +157,33 @@ namespace SmartClipboard
 
         public static int ColorRef(Color c) { return c.R | (c.G << 8) | (c.B << 16); }
 
-        /// <summary>Accent color for each kind of content.</summary>
+        /// <summary>Tonal shade derived from the selected accent color for each content kind.</summary>
         public Color TypeColor(ClipItem it)
         {
-            if (it.Kind == ClipKind.Image) return C(0x3DD68C);
+            Color bright = Blend(Accent, Text, 0.20f);
+            Color soft = Blend(Accent, Surface, 0.24f);
+            Color subtle = Blend(Accent, SubText, 0.35f);
+
+            if (it.Kind == ClipKind.Image) return bright;
             if (it.Kind == ClipKind.Files)
             {
                 switch (it.Group)
                 {
-                    case FileGroup.Video: return C(0xFF6B6B);
-                    case FileGroup.Image: return C(0x3DD68C);
-                    case FileGroup.Audio: return C(0xFF8AC8);
-                    case FileGroup.Folder: return C(0xF5B342);
-                    default: return C(0x5AA9FF);
+                    case FileGroup.Video: return Accent;
+                    case FileGroup.Image: return bright;
+                    case FileGroup.Audio: return soft;
+                    case FileGroup.Folder: return subtle;
+                    default: return soft;
                 }
             }
             switch (it.TextKind)
             {
-                case TextKind.Link: return Dark ? C(0x5CB3FF) : C(0x0067C0);
-                case TextKind.Email: return C(0x2EC4B6);
+                case TextKind.Link: return bright;
+                case TextKind.Email: return Accent;
                 case TextKind.Code:
-                case TextKind.Json: return Dark ? C(0xC39BFF) : C(0x7A4FD6);
-                case TextKind.Number: return C(0xFF9F43);
-                case TextKind.Path: return C(0xF5B342);
+                case TextKind.Json: return soft;
+                case TextKind.Number: return subtle;
+                case TextKind.Path: return subtle;
                 default: return Accent;
             }
         }

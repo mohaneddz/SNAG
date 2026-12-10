@@ -757,14 +757,14 @@ namespace SmartClipboard
                     if (ge.IsLocal)
                     {
                         var badge = new Rectangle(r.X + S(5), r.Bottom - S(20), Math.Min(r.Width - S(10), S(48)), S(16));
-                        Gfx.FillRound(g, Color.FromArgb(180, 20, 20, 24), badge, S(4));
-                        TextRenderer.DrawText(g, "LOCAL", Fonts.UiSmall, badge, Color.White, Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
+                        Gfx.FillRound(g, Color.FromArgb(195, t.HeaderBg), badge, S(4));
+                        TextRenderer.DrawText(g, "LOCAL", Fonts.UiSmall, badge, t.Text, Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
                     }
                     if (ExtrasData.IsFavorite("gif", GifFavKey(ge)))
                     {
                         var sb = new Rectangle(r.Right - S(22), r.Y + S(5), S(17), S(17));
-                        Gfx.FillRound(g, Color.FromArgb(185, 20, 20, 24), sb, S(4));
-                        TextRenderer.DrawText(g, "★", Fonts.UiSmall, sb, Color.FromArgb(245, 179, 66), Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
+                        Gfx.FillRound(g, Color.FromArgb(195, t.HeaderBg), sb, S(4));
+                        TextRenderer.DrawText(g, "★", Fonts.UiSmall, sb, t.Accent, Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
                     }
                 }
 

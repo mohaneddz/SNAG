@@ -591,7 +591,7 @@ namespace SmartClipboard
                             {
                                 int sz = S(10);
                                 var sr = new Rectangle(rect.Right - sz - S(3), rect.Y + S(2), sz, sz);
-                                TextRenderer.DrawText(g, "★", Fonts.UiSmall, sr, Color.FromArgb(245, 179, 66), Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
+                                TextRenderer.DrawText(g, "★", Fonts.UiSmall, sr, t.Accent, Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
                             }
                         }
                     }
