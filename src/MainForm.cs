@@ -25,10 +25,13 @@ namespace SmartClipboard
         readonly AppSettings settings;
         readonly List<ClipItem> items;
         readonly ClipList list;
+        readonly ExtrasPanel extrasPanel;
+        readonly GifPanel gifPanel;
         readonly SearchBox search;
         readonly ModeBar modeBar;
         readonly FilterSelector filters;
         readonly BottomBar bottom;
+        readonly int[] modeFilters = new int[6];
         readonly GlyphButton btnAdd, btnPause, btnTop, btnSettings, btnClose;
         readonly ToolTip tips = new ToolTip { ShowAlways = true, InitialDelay = 400 };
         readonly Worker worker = new Worker();
@@ -83,6 +86,8 @@ namespace SmartClipboard
             search = new SearchBox();
             filters = new FilterSelector();
             list = new ClipList();
+            extrasPanel = new ExtrasPanel { Visible = false };
+            gifPanel = new GifPanel(settings) { Visible = false };
             bottom = new BottomBar();
             btnAdd = HeaderButton(Glyphs.Add, "New snippet (Ctrl+N)", CreateSnippet);
             btnPause = HeaderButton(Glyphs.Pause, "Pause capture", TogglePause);
@@ -92,8 +97,16 @@ namespace SmartClipboard
             preview = new PreviewForm(worker);
 
             filters.CountProvider = idx => items.Count(it => MatchesFilter(it, idx));
-            search.Box.TextChanged += (s, e) => RefreshView();
-            filters.Changed += RefreshView;
+            modeBar.Changed += OnModeChanged;
+            search.Box.TextChanged += (s, e) => RefreshActiveView(false);
+            filters.Changed += () => { modeFilters[(int)modeBar.Selected] = filters.Selected; RefreshActiveView(true); };
+            extrasPanel.ItemPasteRequested += OnExtraPaste;
+            extrasPanel.ItemCopyRequested += OnExtraCopy;
+            gifPanel.PasteFileRequested += PasteGifFile;
+            gifPanel.PasteUrlRequested += PasteText;
+            gifPanel.CopyUrlRequested += url => CopyTextValue(url, "Copied GIF URL");
+            gifPanel.OpenSettingsRequested += OpenSettings;
+            gifPanel.ToastRequested += msg => ShowToast(msg);
             list.PasteRequested += PasteItems;
             list.ContextRequested += ShowItemMenu;
             list.CopyRequested += it => CopyItemOrPath(new List<ClipItem> { it });
@@ -110,7 +123,7 @@ namespace SmartClipboard
             bottom.ResumeClicked += TogglePause;
             bottom.SortClicked += ToggleSort;
             bottom.LimitClicked += ShowLimitMenu;
-            Controls.AddRange(new Control[] { modeBar, search, filters, list, bottom });
+            Controls.AddRange(new Control[] { modeBar, search, filters, list, extrasPanel, gifPanel, bottom });
 
             // Tray icon
             var menu = new ContextMenuStrip { Font = Fonts.Ui };
@@ -326,6 +339,7 @@ namespace SmartClipboard
         void ShowWindow(bool keyboard)
         {
             if (!Visible) Show();
+            if (gifPanel != null && modeBar != null) gifPanel.SetActive(modeBar.Selected == AppMode.Gifs);
             if (keyboard) EnterKeyboardMode();
         }
 
@@ -333,6 +347,7 @@ namespace SmartClipboard
         {
             preview.HidePreview();
             hoverTimer.Stop();
+            if (gifPanel != null) gifPanel.SetActive(false);
             LeaveKeyboardMode(keyboardMode);
             Hide();
         }
@@ -477,7 +492,7 @@ namespace SmartClipboard
             if (IsHandleCreated) ApplyDwm();
             TrimHistory();
             UpdateChrome();
-            RefreshView();
+            RefreshActiveView(true);
             Invalidate(true);
             return ok;
         }
@@ -570,7 +585,10 @@ namespace SmartClipboard
             int bh = S(46);
             bottom.SetBounds(0, h - bh, w, bh);
             int contentTop = search.Bottom + S(8);
-            list.SetBounds(edge, contentTop, w - edge * 2, Math.Max(0, bottom.Top - contentTop));
+            var contentRect = new Rectangle(edge, contentTop, w - edge * 2, Math.Max(0, bottom.Top - contentTop));
+            list.Bounds = contentRect;
+            extrasPanel.Bounds = contentRect;
+            gifPanel.Bounds = contentRect;
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -599,6 +617,125 @@ namespace SmartClipboard
         }
 
         // ---------- history ----------
+
+        void OnModeChanged()
+        {
+            preview.HidePreview();
+            hoverTimer.Stop();
+            AppMode m = modeBar.Selected;
+            list.Visible = m == AppMode.Clipboard;
+            extrasPanel.Visible = m == AppMode.Emoji || m == AppMode.Kaomoji || m == AppMode.Symbols || m == AppMode.Fancy;
+            gifPanel.Visible = m == AppMode.Gifs;
+            gifPanel.SetActive(m == AppMode.Gifs);
+
+            int saved = modeFilters[(int)m];
+            switch (m)
+            {
+                case AppMode.Clipboard:
+                    filters.Visible = true;
+                    filters.CountProvider = idx => items.Count(it => MatchesFilter(it, idx));
+                    filters.SetOptions(FilterSelector.ClipLabels, FilterSelector.ClipGlyphs, saved);
+                    search.SetPlaceholder("Search clipboard, apps, or labels…");
+                    break;
+                case AppMode.Emoji:
+                    filters.Visible = true;
+                    filters.CountProvider = null;
+                    filters.SetOptions(ExtrasData.EmojiCategories, null, saved);
+                    search.SetPlaceholder("Search emojis…");
+                    break;
+                case AppMode.Kaomoji:
+                    filters.Visible = true;
+                    filters.CountProvider = null;
+                    filters.SetOptions(ExtrasData.KaomojiCategories, null, saved);
+                    search.SetPlaceholder("Search kaomojis…");
+                    break;
+                case AppMode.Symbols:
+                    filters.Visible = true;
+                    filters.CountProvider = null;
+                    filters.SetOptions(ExtrasData.SymbolCategories, null, saved);
+                    search.SetPlaceholder("Search symbols…");
+                    break;
+                case AppMode.Gifs:
+                    filters.Visible = true;
+                    filters.CountProvider = null;
+                    filters.SetOptions(GifPanel.FilterLabels, null, saved);
+                    search.SetPlaceholder("Search GIFs…");
+                    break;
+                case AppMode.Fancy:
+                    filters.Visible = false;
+                    filters.CountProvider = null;
+                    search.SetPlaceholder("Type text to stylize (or uses latest clip)…");
+                    break;
+            }
+            LayoutUi();
+            RefreshActiveView(true);
+        }
+
+        void RefreshActiveView(bool immediate)
+        {
+            if (modeBar == null) return;
+            AppMode m = modeBar.Selected;
+            if (m == AppMode.Clipboard) { RefreshView(); return; }
+            string q = search.Box.Text;
+            if (m == AppMode.Emoji)
+            {
+                extrasPanel.SetData(m, ExtrasData.Filter(ExtrasData.Emojis, "emoji", filters.CurrentLabel, q));
+            }
+            else if (m == AppMode.Kaomoji)
+            {
+                extrasPanel.SetData(m, ExtrasData.Filter(ExtrasData.Kaomojis, "kaomoji", filters.CurrentLabel, q));
+            }
+            else if (m == AppMode.Symbols)
+            {
+                extrasPanel.SetData(m, ExtrasData.Filter(ExtrasData.Symbols, "symbol", filters.CurrentLabel, q));
+            }
+            else if (m == AppMode.Fancy)
+            {
+                string src = !string.IsNullOrWhiteSpace(q) ? q : LatestTextClip();
+                extrasPanel.SetData(m, ExtrasData.GenerateFancy(src));
+            }
+            else if (m == AppMode.Gifs)
+            {
+                gifPanel.RefreshGifs(q, filters.Selected, immediate);
+            }
+            UpdateBottom();
+        }
+
+        string LatestTextClip()
+        {
+            var t = items.FirstOrDefault(x => x.Kind == ClipKind.Text && !string.IsNullOrWhiteSpace(x.Text));
+            if (t == null) return "Smart Clipboard";
+            string firstLine = t.Text.Replace("\r", "").Split('\n')[0].Trim();
+            return firstLine.Length > 48 ? firstLine.Substring(0, 48) : firstLine;
+        }
+
+        void OnExtraPaste(ExtraItem it)
+        {
+            if (it == null) return;
+            RecordExtra(it);
+            PasteText(it.Value);
+        }
+
+        void OnExtraCopy(ExtraItem it)
+        {
+            if (it == null) return;
+            RecordExtra(it);
+            CopyTextValue(it.Value, "Copied " + it.Name);
+        }
+
+        void RecordExtra(ExtraItem it)
+        {
+            if (modeBar.Selected == AppMode.Emoji) ExtrasData.RecordRecent("emoji", it.Value);
+            else if (modeBar.Selected == AppMode.Kaomoji) ExtrasData.RecordRecent("kaomoji", it.Value);
+            else if (modeBar.Selected == AppMode.Symbols) ExtrasData.RecordRecent("symbol", it.Value);
+        }
+
+        void PasteGifFile(string path)
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
+            DataObject d = ClipData.FileData(new[] { path });
+            if (d != null) RunPaste(new List<DataObject> { d });
+        }
 
         void RefreshView()
         {
@@ -1276,6 +1413,11 @@ namespace SmartClipboard
                     if (ctrl || searchEmpty) { list.MoveCursor(1000000, shift); return true; }
                     break;
                 case Keys.Enter:
+                    if (modeBar.Selected != AppMode.Clipboard)
+                    {
+                        if (extrasPanel.Visible && extrasPanel.FirstItem != null) OnExtraPaste(extrasPanel.FirstItem);
+                        return true;
+                    }
                     PasteItems(KeyboardTargets(), shift);
                     return true;
                 case Keys.Space:
