@@ -14,6 +14,7 @@ namespace SmartClipboard
         public event Action<ExtraItem> ItemPasteRequested;
         public event Action<ExtraItem> ItemCopyRequested;
         public event Action<ExtraItem> ItemFavoriteToggled;
+        public event Action<ExtraItem> ItemDeleteRequested;
         public event Action<int> CategoryTabSelected;
 
         class SectionBlock
@@ -406,6 +407,13 @@ namespace SmartClipboard
             var favMi = new ToolStripMenuItem(isFav ? "Remove from favorites" : "Add to favorites");
             favMi.Click += (s, ev) => { if (ItemFavoriteToggled != null) ItemFavoriteToggled(it); Invalidate(); };
             m.Items.Add(favMi);
+
+            if (it.IsCustom)
+            {
+                var delMi = new ToolStripMenuItem("Delete custom item");
+                delMi.Click += (s, ev) => { if (ItemDeleteRequested != null) ItemDeleteRequested(it); };
+                m.Items.Add(delMi);
+            }
 
             m.Closed += (s, ev) => BeginInvoke((MethodInvoker)(() => m.Dispose()));
             m.Show(screen);

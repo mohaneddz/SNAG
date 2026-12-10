@@ -748,4 +748,52 @@ namespace SmartClipboard
             Native.SetDwm(Handle, Native.DWMWA_USE_IMMERSIVE_DARK_MODE, Theme.Current.Dark ? 1 : 0);
         }
     }
+
+    /// <summary>Compact modal for adding a custom Emoji, Kaomoji, or Symbol.</summary>
+    internal class CustomExtraForm : Form
+    {
+        public readonly TextBox ValueBox, NameBox;
+        public readonly CheckBox FavBox;
+
+        public CustomExtraForm(string kindLabel, Icon icon)
+        {
+            Theme t = Theme.Current;
+            Text = "Add custom " + kindLabel;
+            Icon = icon;
+            Font = Fonts.Ui;
+            AutoScaleMode = AutoScaleMode.None;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            StartPosition = FormStartPosition.CenterScreen;
+            TopMost = true;
+            ShowInTaskbar = false;
+            ClientSize = new Size(Theme.S(390), Theme.S(210));
+            BackColor = t.Bg;
+            ForeColor = t.Text;
+
+            var lblVal = new Label { Text = "Content (paste or type your " + kindLabel + "):", AutoSize = true, Location = new Point(Theme.S(16), Theme.S(14)), ForeColor = t.SubText };
+            ValueBox = new TextBox { Location = new Point(Theme.S(16), Theme.S(36)), Width = Theme.S(358), BackColor = t.Input, ForeColor = t.Text, Font = Fonts.Ui };
+
+            var lblName = new Label { Text = "Name / search keyword (optional):", AutoSize = true, Location = new Point(Theme.S(16), Theme.S(74)), ForeColor = t.SubText };
+            NameBox = new TextBox { Location = new Point(Theme.S(16), Theme.S(96)), Width = Theme.S(358), BackColor = t.Input, ForeColor = t.Text, Font = Fonts.Ui };
+
+            FavBox = new CheckBox { Text = "Also add to favorites", Checked = true, AutoSize = true, Location = new Point(Theme.S(16), Theme.S(134)), ForeColor = t.Text };
+
+            var ok = new Button { Text = "Save", DialogResult = DialogResult.OK, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = t.Accent, ForeColor = t.AccentText, Location = new Point(Theme.S(214), Theme.S(164)), Padding = new Padding(Theme.S(10), Theme.S(2), Theme.S(10), Theme.S(2)) };
+            ok.FlatAppearance.BorderColor = t.Accent;
+            var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = t.Surface, ForeColor = t.Text, Location = new Point(Theme.S(294), Theme.S(164)), Padding = new Padding(Theme.S(10), Theme.S(2), Theme.S(10), Theme.S(2)) };
+            cancel.FlatAppearance.BorderColor = t.Border;
+
+            Controls.AddRange(new Control[] { lblVal, ValueBox, lblName, NameBox, FavBox, ok, cancel });
+            AcceptButton = ok;
+            CancelButton = cancel;
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            Native.SetDwm(Handle, Native.DWMWA_USE_IMMERSIVE_DARK_MODE, Theme.Current.Dark ? 1 : 0);
+        }
+    }
 }

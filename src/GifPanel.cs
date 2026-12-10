@@ -418,6 +418,8 @@ namespace SmartClipboard
             catch { return null; }
         }
 
+        public void PromptAddGif() { AddLocalGifsDialog(); }
+
         void AddLocalGifsDialog()
         {
             using (var dlg = new OpenFileDialog

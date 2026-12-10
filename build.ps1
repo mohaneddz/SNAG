@@ -29,6 +29,7 @@ $cscArgs = @(
     "/win32icon:$icon",
     "/win32manifest:$(Join-Path $root 'assets\app.manifest')",
     "/resource:$icon,SmartClipboard.app.ico",
+    "/resource:$(Join-Path $root 'assets\emojis.tsv'),SmartClipboard.emojis.tsv",
     '/reference:System.dll', '/reference:System.Core.dll', '/reference:System.Drawing.dll', '/reference:System.Windows.Forms.dll'
 ) + $sources
 

@@ -90,7 +90,7 @@ namespace SmartClipboard
             extrasPanel = new ExtrasPanel { Visible = false };
             gifPanel = new GifPanel(settings) { Visible = false };
             bottom = new BottomBar();
-            btnAdd = HeaderButton(Glyphs.Add, "New snippet (Ctrl+N)", CreateSnippet);
+            btnAdd = HeaderButton(Glyphs.Add, "New snippet (Ctrl+N)", OnAddClicked);
             btnPause = HeaderButton(Glyphs.Pause, "Pause capture", TogglePause);
             btnTop = HeaderButton(Glyphs.Pin, "Keep on top", () => { settings.TopMost = !settings.TopMost; settings.Save(); ApplySettings(); });
             btnSettings = HeaderButton(Glyphs.Settings, "Settings (Ctrl+,)", OpenSettings);
@@ -104,6 +104,7 @@ namespace SmartClipboard
             extrasPanel.ItemPasteRequested += OnExtraPaste;
             extrasPanel.ItemCopyRequested += OnExtraCopy;
             extrasPanel.ItemFavoriteToggled += OnExtraFavorite;
+            extrasPanel.ItemDeleteRequested += OnExtraDelete;
             extrasPanel.CategoryTabSelected += idx =>
             {
                 filters.Selected = idx;
@@ -669,6 +670,7 @@ namespace SmartClipboard
                     filters.CountProvider = idx => items.Count(it => MatchesFilter(it, idx));
                     filters.SetOptions(FilterSelector.ClipLabels, FilterSelector.ClipGlyphs, saved);
                     search.SetPlaceholder("Search clipboard, apps, or labels…");
+                    tips.SetToolTip(btnAdd, "New snippet (Ctrl+N)");
                     break;
                 case AppMode.Emoji:
                     filters.Visible = true;
@@ -676,6 +678,7 @@ namespace SmartClipboard
                     filters.SetOptions(ExtrasData.EmojiCategories, null, saved);
                     extrasPanel.SetCategories(ExtrasData.EmojiCategories, ExtrasData.EmojiCategoryIcons, saved);
                     search.SetPlaceholder("Search emojis…");
+                    tips.SetToolTip(btnAdd, "Add custom emoji (Ctrl+N)");
                     break;
                 case AppMode.Kaomoji:
                     filters.Visible = true;
@@ -683,6 +686,7 @@ namespace SmartClipboard
                     filters.SetOptions(ExtrasData.KaomojiCategories, null, saved);
                     extrasPanel.SetCategories(ExtrasData.KaomojiCategories, null, saved);
                     search.SetPlaceholder("Search kaomojis…");
+                    tips.SetToolTip(btnAdd, "Add custom kaomoji (Ctrl+N)");
                     break;
                 case AppMode.Symbols:
                     filters.Visible = true;
@@ -690,18 +694,21 @@ namespace SmartClipboard
                     filters.SetOptions(ExtrasData.SymbolCategories, null, saved);
                     extrasPanel.SetCategories(ExtrasData.SymbolCategories, null, saved);
                     search.SetPlaceholder("Search symbols…");
+                    tips.SetToolTip(btnAdd, "Add custom symbol (Ctrl+N)");
                     break;
                 case AppMode.Gifs:
                     filters.Visible = true;
                     filters.CountProvider = null;
                     filters.SetOptions(GifPanel.FilterLabels, null, saved);
                     search.SetPlaceholder("Search GIFs…");
+                    tips.SetToolTip(btnAdd, "Add local GIF (Ctrl+N)");
                     break;
                 case AppMode.Fancy:
                     filters.Visible = false;
                     filters.CountProvider = null;
                     extrasPanel.SetCategories(null, null, 0);
                     search.SetPlaceholder("Type text to stylize (or uses latest clip)…");
+                    tips.SetToolTip(btnAdd, "New snippet (Ctrl+N)");
                     break;
             }
             LayoutUi();
@@ -778,6 +785,36 @@ namespace SmartClipboard
             bool added = ExtrasData.ToggleFavorite(kind, key);
             ShowToast(added ? "Added to favorites" : "Removed from favorites");
             if (filters.CurrentLabel == "Favs" || modeBar.Selected == AppMode.Fancy) RefreshActiveView(true);
+        }
+
+        void OnExtraDelete(ExtraItem it)
+        {
+            if (it == null || !it.IsCustom) return;
+            string kind = modeBar.Selected == AppMode.Emoji ? "emoji" :
+                          modeBar.Selected == AppMode.Kaomoji ? "kaomoji" : "symbol";
+            if (ExtrasData.DeleteCustom(kind, it.Value))
+            {
+                ShowToast("Deleted custom item");
+                RefreshActiveView(true);
+            }
+        }
+
+        void OnAddClicked()
+        {
+            AppMode m = modeBar.Selected;
+            if (m == AppMode.Clipboard || m == AppMode.Fancy) { CreateSnippet(); return; }
+            if (m == AppMode.Gifs) { gifPanel.PromptAddGif(); return; }
+            string kind = m == AppMode.Emoji ? "emoji" : m == AppMode.Kaomoji ? "kaomoji" : "symbol";
+            preview.HidePreview();
+            using (var f = new CustomExtraForm(kind, appIcon))
+            {
+                if (f.ShowDialog(this) == DialogResult.OK && f.ValueBox.Text.Trim().Length > 0)
+                {
+                    ExtrasData.AddCustom(kind, f.ValueBox.Text, f.NameBox.Text, f.FavBox.Checked);
+                    ShowToast("Saved custom " + kind);
+                    RefreshActiveView(true);
+                }
+            }
         }
 
         void RecordExtra(ExtraItem it)
@@ -1521,7 +1558,7 @@ namespace SmartClipboard
                     }
                     break;
                 case Keys.N:
-                    if (ctrl) { CreateSnippet(); return true; }
+                    if (ctrl) { OnAddClicked(); return true; }
                     break;
                 case Keys.F2:
                     if (list.CursorItem != null) { LabelItem(list.CursorItem); return true; }

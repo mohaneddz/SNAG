@@ -12,61 +12,147 @@ namespace SmartClipboard
         public string Name;
         public string Category;
         public string Search;
+        public bool IsCustom;
 
-        public ExtraItem(string value, string name, string category, string keywords)
+        public ExtraItem(string value, string name, string category, string keywords, bool isCustom = false)
         {
             Value = value;
             Name = name;
             Category = category;
+            IsCustom = isCustom;
             Search = (name + " " + category + " " + (keywords ?? "") + " " + value).ToLowerInvariant();
         }
     }
 
-    /// <summary>Curated catalogs for Emojis, Kaomojis, Symbols, and Unicode Fancy Text generators.</summary>
+    /// <summary>
+    /// Full official Unicode 16.0 Emoji catalog (embedded TSV: 1,923 emojis + all 270 flags),
+    /// expanded Kaomoji & Symbols catalogs, Unicode Fancy Text generators,
+    /// plus persistent Favorites, Recents, and user-created Custom items.
+    /// </summary>
     internal static class ExtrasData
     {
         public static readonly string[] EmojiCategories =
         {
-            "All", "Favs", "Recent", "Smileys", "People", "Animals", "Food", "Travel", "Activities", "Objects", "Symbols", "Flags"
+            "All", "Favs", "Recent", "Custom", "Smileys", "People", "Animals", "Food", "Travel", "Activities", "Objects", "Symbols", "Flags"
         };
 
         public static readonly string[] EmojiCategoryIcons =
         {
-            "\uE71D", // All (grid)
+            "\uE71D", // All
             "\uE734", // Favs (star)
             "\uE81C", // Recent (clock)
+            "\uE70F", // Custom (edit/pen)
             "\uE76E", // Smileys
             "\uE716", // People
-            "\uE706", // Animals / Nature (sun)
-            "\uEC32", // Food (cafe)
-            "\uE709", // Travel (airplane)
-            "\uE7FC", // Activities (game)
-            "\uEA80", // Objects (lightbulb)
-            "\uE73E", // Symbols (check)
-            "\uE7C1"  // Flags (flag)
+            "\uE706", // Animals / Nature
+            "\uEC32", // Food
+            "\uE709", // Travel
+            "\uE7FC", // Activities
+            "\uEA80", // Objects
+            "\uE73E", // Symbols
+            "\uE7C1"  // Flags
         };
 
         public static readonly string[] KaomojiCategories =
         {
-            "All", "Favs", "Recent", "Happy", "Love", "Shrug", "Sad", "Angry", "Shock", "Smug", "Cool", "Animals"
+            "All", "Favs", "Recent", "Custom", "Happy", "Love", "Shrug", "Sad", "Angry", "Shock", "Smug", "Cool", "Animals", "Decor"
         };
 
         public static readonly string[] SymbolCategories =
         {
-            "All", "Favs", "Recent", "Arrows", "Math", "Currency", "Greek", "Stars", "Checks", "Marks", "Powers", "Keys"
+            "All", "Favs", "Recent", "Custom", "Arrows", "Math", "Currency", "Greek", "Stars", "Checks", "Marks", "Powers", "Keys", "Box"
         };
 
-        public static readonly List<ExtraItem> Emojis = BuildEmojis();
+        public static readonly List<ExtraItem> Emojis = LoadEmbeddedEmojis();
         public static readonly List<ExtraItem> Kaomojis = BuildKaomojis();
         public static readonly List<ExtraItem> Symbols = BuildSymbols();
 
         static readonly Dictionary<string, List<string>> recents = new Dictionary<string, List<string>>();
         static readonly Dictionary<string, List<string>> favorites = new Dictionary<string, List<string>>();
-        static bool recentsLoaded, favoritesLoaded;
+        static readonly Dictionary<string, List<ExtraItem>> customs = new Dictionary<string, List<ExtraItem>>();
+        static bool recentsLoaded, favoritesLoaded, customsLoaded;
         const int MaxRecents = 36;
 
         static string RecentsPath { get { return Path.Combine(Program.DataDir, "recent_extras.txt"); } }
         static string FavoritesPath { get { return Path.Combine(Program.DataDir, "favorites_extras.txt"); } }
+        static string CustomsPath { get { return Path.Combine(Program.DataDir, "custom_extras.txt"); } }
+
+        // ---------- Custom User Items ----------
+
+        static void EnsureCustoms()
+        {
+            if (customsLoaded) return;
+            customsLoaded = true;
+            try
+            {
+                if (!File.Exists(CustomsPath)) return;
+                foreach (string line in File.ReadAllLines(CustomsPath, Encoding.UTF8))
+                {
+                    string[] p = line.Split('\t');
+                    if (p.Length < 2) continue;
+                    string kind = p[0];
+                    string val = Unescape(p[1]);
+                    string name = p.Length >= 3 && !string.IsNullOrWhiteSpace(p[2]) ? Unescape(p[2]) : val;
+                    if (string.IsNullOrEmpty(val)) continue;
+                    List<ExtraItem> list;
+                    if (!customs.TryGetValue(kind, out list)) { list = new List<ExtraItem>(); customs[kind] = list; }
+                    if (!list.Any(x => x.Value == val))
+                        list.Add(new ExtraItem(val, name, "Custom", "custom saved mine", true));
+                }
+            }
+            catch { }
+        }
+
+        static void SaveCustoms()
+        {
+            try
+            {
+                Directory.CreateDirectory(Program.DataDir);
+                var lines = new List<string>();
+                foreach (var kv in customs)
+                    foreach (var it in kv.Value)
+                        lines.Add(kv.Key + "\t" + Escape(it.Value) + "\t" + Escape(it.Name));
+                File.WriteAllLines(CustomsPath, lines.ToArray(), Encoding.UTF8);
+            }
+            catch { }
+        }
+
+        static string Escape(string s) { return (s ?? "").Replace("\\", "\\\\").Replace("\t", "\\t").Replace("\r", "").Replace("\n", "\\n"); }
+        static string Unescape(string s) { return (s ?? "").Replace("\\n", "\n").Replace("\\t", "\t").Replace("\\\\", "\\"); }
+
+        public static List<ExtraItem> GetCustoms(string kind)
+        {
+            EnsureCustoms();
+            List<ExtraItem> list;
+            return customs.TryGetValue(kind, out list) ? list : new List<ExtraItem>();
+        }
+
+        public static bool AddCustom(string kind, string value, string name, bool favorite)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return false;
+            value = value.Trim();
+            name = string.IsNullOrWhiteSpace(name) ? value : name.Trim();
+            EnsureCustoms();
+            List<ExtraItem> list;
+            if (!customs.TryGetValue(kind, out list)) { list = new List<ExtraItem>(); customs[kind] = list; }
+            list.RemoveAll(x => x.Value == value);
+            list.Insert(0, new ExtraItem(value, name, "Custom", "custom saved mine", true));
+            SaveCustoms();
+            if (favorite && !IsFavorite(kind, value)) ToggleFavorite(kind, value);
+            return true;
+        }
+
+        public static bool DeleteCustom(string kind, string value)
+        {
+            EnsureCustoms();
+            List<ExtraItem> list;
+            if (!customs.TryGetValue(kind, out list)) return false;
+            int removed = list.RemoveAll(x => x.Value == value);
+            if (removed > 0) SaveCustoms();
+            return removed > 0;
+        }
+
+        // ---------- Favorites ----------
 
         static void EnsureFavorites()
         {
@@ -127,6 +213,8 @@ namespace SmartClipboard
             return added;
         }
 
+        // ---------- Recents ----------
+
         static void EnsureRecents()
         {
             if (recentsLoaded) return;
@@ -177,13 +265,21 @@ namespace SmartClipboard
             catch { }
         }
 
+        // ---------- Filtering ----------
+
         public static List<ExtraItem> Filter(List<ExtraItem> source, string kind, string category, string query)
         {
+            var customList = GetCustoms(kind);
             IEnumerable<ExtraItem> q;
-            if (category == "Favs")
+            if (category == "Custom")
+            {
+                q = customList;
+            }
+            else if (category == "Favs")
             {
                 var favs = GetFavorites(kind);
                 var map = new Dictionary<string, ExtraItem>();
+                foreach (var it in customList) if (!map.ContainsKey(it.Value)) map[it.Value] = it;
                 foreach (var it in source) if (!map.ContainsKey(it.Value)) map[it.Value] = it;
                 var list = new List<ExtraItem>();
                 foreach (string v in favs)
@@ -198,6 +294,7 @@ namespace SmartClipboard
             {
                 var r = GetRecents(kind);
                 var map = new Dictionary<string, ExtraItem>();
+                foreach (var it in customList) if (!map.ContainsKey(it.Value)) map[it.Value] = it;
                 foreach (var it in source) if (!map.ContainsKey(it.Value)) map[it.Value] = it;
                 var list = new List<ExtraItem>();
                 foreach (string v in r)
@@ -214,7 +311,7 @@ namespace SmartClipboard
             }
             else
             {
-                q = source;
+                q = customList.Count > 0 ? customList.Concat(source) : (IEnumerable<ExtraItem>)source;
             }
 
             if (!string.IsNullOrWhiteSpace(query))
@@ -223,6 +320,38 @@ namespace SmartClipboard
                 q = q.Where(x => terms.All(t => x.Search.IndexOf(t, StringComparison.Ordinal) >= 0));
             }
             return q.ToList();
+        }
+
+        // ---------- Embedded Official Unicode 16.0 Emoji Loader ----------
+
+        static List<ExtraItem> LoadEmbeddedEmojis()
+        {
+            var list = new List<ExtraItem>(2000);
+            try
+            {
+                using (Stream s = typeof(ExtrasData).Assembly.GetManifestResourceStream("SmartClipboard.emojis.tsv"))
+                {
+                    if (s != null)
+                    {
+                        using (var r = new StreamReader(s, Encoding.UTF8))
+                        {
+                            string line;
+                            while ((line = r.ReadLine()) != null)
+                            {
+                                string[] p = line.Split('\t');
+                                if (p.Length < 3) continue;
+                                string cat = p[0];
+                                string val = p[1];
+                                string name = p[2];
+                                string kw = p.Length >= 4 ? p[3] : "";
+                                list.Add(new ExtraItem(val, name, cat, kw));
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+            return list;
         }
 
         // ---------- Fancy Text Generators ----------
@@ -252,13 +381,11 @@ namespace SmartClipboard
                 new ExtraItem(ToMocking(input), "Mocking Case", "Fancy", "spongebob alternating"),
                 new ExtraItem("✨ " + input + " ✨", "Sparkles", "Fancy", "sparkles stars"),
                 new ExtraItem("『 " + input + " 』", "Brackets", "Fancy", "japanese brackets"),
+                new ExtraItem("【 " + input + " 】", "Bold Brackets", "Fancy", "lenticular brackets"),
+                new ExtraItem("★·.·´¯`·.·★ " + input + " ★·.·´¯`·.·★", "Retro Stars", "Fancy", "retro aesthetic"),
             };
-            // Float favorited Fancy styles to the top
             var favs = GetFavorites("fancy");
-            if (favs.Count > 0)
-            {
-                list = list.OrderByDescending(x => favs.Contains(x.Name)).ToList();
-            }
+            if (favs.Count > 0) list = list.OrderByDescending(x => favs.Contains(x.Name)).ToList();
             return list;
         }
 
@@ -267,18 +394,14 @@ namespace SmartClipboard
             var sb = new StringBuilder(s.Length * 2);
             foreach (char c in s)
             {
-                if (c >= 'A' && c <= 'Z' && upperBase != 0)
-                    sb.Append(char.ConvertFromUtf32(upperBase + (c - 'A')));
+                if (c >= 'A' && c <= 'Z' && upperBase != 0) sb.Append(char.ConvertFromUtf32(upperBase + (c - 'A')));
                 else if (c >= 'a' && c <= 'z' && lowerBase != 0)
                 {
-                    // Fix Unicode mathematical italic 'h' hole
                     if (lowerBase == 0x1D44E && c == 'h') sb.Append('\u210E');
                     else sb.Append(char.ConvertFromUtf32(lowerBase + (c - 'a')));
                 }
-                else if (c >= '0' && c <= '9' && digitBase != 0)
-                    sb.Append(char.ConvertFromUtf32(digitBase + (c - '0')));
-                else
-                    sb.Append(c);
+                else if (c >= '0' && c <= '9' && digitBase != 0) sb.Append(char.ConvertFromUtf32(digitBase + (c - '0')));
+                else sb.Append(c);
             }
             return sb.ToString();
         }
@@ -313,11 +436,7 @@ namespace SmartClipboard
         static string ToSmallCaps(string s)
         {
             var sb = new StringBuilder(s.Length);
-            foreach (char c in s)
-            {
-                if (c >= 'a' && c <= 'z') sb.Append(SmallCapsMap[c - 'a']);
-                else sb.Append(c);
-            }
+            foreach (char c in s) sb.Append(c >= 'a' && c <= 'z' ? SmallCapsMap[c - 'a'] : c);
             return sb.ToString();
         }
 
@@ -353,11 +472,7 @@ namespace SmartClipboard
         static string ToSpaced(string s)
         {
             var sb = new StringBuilder(s.Length * 2);
-            for (int i = 0; i < s.Length; i++)
-            {
-                if (i > 0) sb.Append(' ');
-                sb.Append(s[i]);
-            }
+            for (int i = 0; i < s.Length; i++) { if (i > 0) sb.Append(' '); sb.Append(s[i]); }
             return sb.ToString();
         }
 
@@ -373,734 +488,7 @@ namespace SmartClipboard
             return sb.ToString();
         }
 
-        // ---------- Catalogs ----------
-
-        static List<ExtraItem> BuildEmojis()
-        {
-            var l = new List<ExtraItem>();
-            Action<string, string, string, string> add = (v, n, c, k) => l.Add(new ExtraItem(v, n, c, k));
-
-            // Smileys & Emotion (incl. Unicode 14 / 15 / 16)
-            add("😀", "Grinning Face", "Smileys", "happy smile grin");
-            add("😃", "Grinning Big Eyes", "Smileys", "happy smile joy");
-            add("😄", "Grinning Smiling Eyes", "Smileys", "happy laugh smile");
-            add("😁", "Beaming Face", "Smileys", "grin smile teeth");
-            add("😆", "Grinning Squinting", "Smileys", "laugh xd haha");
-            add("😅", "Grinning Sweat", "Smileys", "nervous relief laugh");
-            add("🤣", "Rolling on Floor Laughing", "Smileys", "rofl lmao lol laugh");
-            add("😂", "Face with Tears of Joy", "Smileys", "lol laugh cry haha");
-            add("🙂", "Slightly Smiling", "Smileys", "smile ok fine");
-            add("🙃", "Upside-Down Face", "Smileys", "sarcasm silly");
-            add("🫠", "Melting Face", "Smileys", "melt awkward heat new");
-            add("😉", "Winking Face", "Smileys", "wink flirt");
-            add("😊", "Smiling Face", "Smileys", "blush happy warm");
-            add("😇", "Smiling with Halo", "Smileys", "angel innocent good");
-            add("🥰", "Smiling with Hearts", "Smileys", "love adore crush");
-            add("😍", "Heart Eyes", "Smileys", "love crush wow");
-            add("🤩", "Star-Struck", "Smileys", "wow amazing star");
-            add("😘", "Blowing a Kiss", "Smileys", "kiss love");
-            add("😗", "Kissing Face", "Smileys", "kiss");
-            add("☺️", "Smiling Face", "Smileys", "blush cute");
-            add("😚", "Kissing Closed Eyes", "Smileys", "kiss");
-            add("😙", "Kissing Smiling Eyes", "Smileys", "kiss");
-            add("🥲", "Smiling with Tear", "Smileys", "proud touched sad happy");
-            add("😋", "Savoring Food", "Smileys", "yum delicious tasty");
-            add("😛", "Tongue Out", "Smileys", "playful silly");
-            add("😜", "Winking Tongue", "Smileys", "crazy playful wink");
-            add("🤪", "Zany Face", "Smileys", "crazy goofy wild");
-            add("😝", "Squinting Tongue", "Smileys", "bleh silly");
-            add("🤑", "Money Mouth", "Smileys", "rich cash dollar");
-            add("🤗", "Hugging Face", "Smileys", "hug warm");
-            add("🤭", "Hand Over Mouth", "Smileys", "oops giggle");
-            add("🫢", "Face Open Eyes Hand Over Mouth", "Smileys", "gasp omg new");
-            add("🫣", "Peeking Eye", "Smileys", "shy peek scared new");
-            add("🤫", "Shushing Face", "Smileys", "quiet secret shh");
-            add("🤔", "Thinking Face", "Smileys", "think hmm wonder");
-            add("🫡", "Saluting Face", "Smileys", "salute respect yes sir new");
-            add("🤐", "Zipper Mouth", "Smileys", "secret zip quiet");
-            add("🤨", "Raised Eyebrow", "Smileys", "skeptical sus doubt");
-            add("😐", "Neutral Face", "Smileys", "meh blank");
-            add("😑", "Expressionless", "Smileys", "annoyed blank");
-            add("😶", "No Mouth", "Smileys", "speechless silent");
-            add("🫥", "Dotted Line Face", "Smileys", "invisible hide introvert new");
-            add("😶‍🌫️", "Face in Clouds", "Smileys", "foggy dreamy");
-            add("😏", "Smirking Face", "Smileys", "smug sly");
-            add("😒", "Unamused Face", "Smileys", "meh annoyed side eye");
-            add("🙄", "Rolling Eyes", "Smileys", "whatever annoyed");
-            add("😬", "Grimacing", "Smileys", "awkward yikes cringe");
-            add("😮‍💨", "Face Exhaling", "Smileys", "sigh relief phew");
-            add("🤥", "Lying Face", "Smileys", "pinocchio lie");
-            add("🫨", "Shaking Face", "Smileys", "shock vibrate omg new");
-            add("🙂‍↔️", "Head Shaking Horizontally", "Smileys", "no shake head new");
-            add("🙂‍↕️", "Head Shaking Vertically", "Smileys", "yes nod head new");
-            add("😌", "Relieved Face", "Smileys", "calm peace");
-            add("😔", "Pensive Face", "Smileys", "sad thoughtful");
-            add("😪", "Sleepy Face", "Smileys", "tired nap");
-            add("🤤", "Drooling Face", "Smileys", "hungry yum");
-            add("😴", "Sleeping Face", "Smileys", "sleep zzz tired");
-            add("🫩", "Face with Bags Under Eyes", "Smileys", "exhausted tired new");
-            add("😷", "Medical Mask", "Smileys", "sick mask");
-            add("🤒", "Thermometer", "Smileys", "fever sick");
-            add("🤕", "Head Bandage", "Smileys", "hurt injured");
-            add("🤢", "Nauseated", "Smileys", "sick gross");
-            add("🤮", "Vomiting", "Smileys", "sick puke");
-            add("🤧", "Sneezing", "Smileys", "sick cold");
-            add("🥵", "Hot Face", "Smileys", "heat sweat");
-            add("🥶", "Cold Face", "Smileys", "freeze ice");
-            add("🥴", "Woozy Face", "Smileys", "drunk dizzy");
-            add("😵", "Dizzy Face", "Smileys", "knocked out");
-            add("😵‍💫", "Face with Spiral Eyes", "Smileys", "hypnotized dizzy");
-            add("🤯", "Exploding Head", "Smileys", "mind blown shocked wow");
-            add("🤠", "Cowboy Hat", "Smileys", "yeehaw western");
-            add("🥳", "Partying Face", "Smileys", "party celebrate birthday");
-            add("🥸", "Disguised Face", "Smileys", "incognito spy");
-            add("😎", "Sunglasses", "Smileys", "cool chill shades");
-            add("🤓", "Nerd Face", "Smileys", "geek glasses smart");
-            add("🧐", "Monocle Face", "Smileys", "inspect curious smart");
-            add("😕", "Confused Face", "Smileys", "confused hmm");
-            add("🫤", "Diagonal Mouth", "Smileys", "meh skeptical unsure new");
-            add("😟", "Worried Face", "Smileys", "anxious concern");
-            add("🙁", "Slightly Frowning", "Smileys", "sad frown");
-            add("☹️", "Frowning Face", "Smileys", "sad");
-            add("😮", "Open Mouth", "Smileys", "wow surprised");
-            add("😯", "Hushed Face", "Smileys", "surprised oh");
-            add("😲", "Astonished", "Smileys", "shocked amazed");
-            add("😳", "Flushed Face", "Smileys", "embarrassed shy blush");
-            add("🥺", "Pleading Face", "Smileys", "puppy eyes please cute");
-            add("🥹", "Holding Back Tears", "Smileys", "touched grateful cry new");
-            add("😦", "Frowning Open Mouth", "Smileys", "shock");
-            add("😧", "Anguished Face", "Smileys", "pain worry");
-            add("😨", "Fearful Face", "Smileys", "scared worry");
-            add("😰", "Anxious Sweat", "Smileys", "nervous stress");
-            add("😥", "Sad Relieved", "Smileys", "phew sweat");
-            add("😢", "Crying Face", "Smileys", "sad tear cry");
-            add("😭", "Loudly Crying", "Smileys", "sob cry sad laugh");
-            add("😱", "Screaming in Fear", "Smileys", "shocked scared omg");
-            add("😖", "Confounded", "Smileys", "frustrated cringe");
-            add("😣", "Persevering", "Smileys", "struggle ugh");
-            add("😞", "Disappointed", "Smileys", "sad down");
-            add("😓", "Downcast Sweat", "Smileys", "hard work sweat");
-            add("😩", "Weary Face", "Smileys", "tired dramatic");
-            add("😫", "Tired Face", "Smileys", "exhausted whine");
-            add("🥱", "Yawning Face", "Smileys", "sleepy bored");
-            add("😤", "Steam from Nose", "Smileys", "angry triumph hmph");
-            add("😡", "Pouting Face", "Smileys", "rage mad furious");
-            add("😠", "Angry Face", "Smileys", "mad angry");
-            add("🤬", "Cursing Face", "Smileys", "swear angry");
-            add("😈", "Smiling Devil", "Smileys", "evil mischief");
-            add("👿", "Angry Devil", "Smileys", "devil mad");
-            add("💀", "Skull", "Smileys", "dead lmao rip");
-            add("☠️", "Skull and Crossbones", "Smileys", "danger pirate");
-            add("💩", "Pile of Poo", "Smileys", "poop crap");
-            add("🤡", "Clown Face", "Smileys", "clown joke");
-            add("👹", "Ogre", "Smileys", "monster oni");
-            add("👺", "Goblin", "Smileys", "tengu mask");
-            add("👻", "Ghost", "Smileys", "spooky boo");
-            add("👽", "Alien", "Smileys", "ufo space");
-            add("👾", "Alien Monster", "Smileys", "arcade game pixel");
-            add("🤖", "Robot", "Smileys", "bot ai tech");
-            add("😺", "Grinning Cat", "Smileys", "cat smile");
-            add("😸", "Grinning Cat Smiling Eyes", "Smileys", "cat happy");
-            add("😹", "Cat Tears of Joy", "Smileys", "cat lol");
-            add("😻", "Heart-Eyes Cat", "Smileys", "cat love");
-            add("😼", "Wry Smile Cat", "Smileys", "cat smug");
-            add("😽", "Kissing Cat", "Smileys", "cat kiss");
-            add("🙀", "Weary Cat", "Smileys", "cat shock");
-            add("😿", "Crying Cat", "Smileys", "cat sad");
-            add("😾", "Pouting Cat", "Smileys", "cat mad");
-            add("🙈", "See-No-Evil", "Smileys", "monkey shy oops");
-            add("🙉", "Hear-No-Evil", "Smileys", "monkey");
-            add("🙊", "Speak-No-Evil", "Smileys", "monkey");
-            add("❤️", "Red Heart", "Smileys", "love heart");
-            add("🧡", "Orange Heart", "Smileys", "love heart");
-            add("💛", "Yellow Heart", "Smileys", "love heart");
-            add("💚", "Green Heart", "Smileys", "love heart");
-            add("💙", "Blue Heart", "Smileys", "love heart");
-            add("💜", "Purple Heart", "Smileys", "love heart");
-            add("🖤", "Black Heart", "Smileys", "love dark");
-            add("🤍", "White Heart", "Smileys", "love pure");
-            add("🤎", "Brown Heart", "Smileys", "love");
-            add("🩷", "Pink Heart", "Smileys", "love cute new");
-            add("🩵", "Light Blue Heart", "Smileys", "love cyan new");
-            add("🩶", "Grey Heart", "Smileys", "love silver new");
-            add("💔", "Broken Heart", "Smileys", "sad breakup");
-            add("❤️‍🔥", "Heart on Fire", "Smileys", "passion love fire");
-            add("❤️‍🩹", "Mending Heart", "Smileys", "heal love");
-            add("💕", "Two Hearts", "Smileys", "love cute");
-            add("💞", "Revolving Hearts", "Smileys", "love");
-            add("💓", "Beating Heart", "Smileys", "love pulse");
-            add("💗", "Growing Heart", "Smileys", "love");
-            add("💖", "Sparkling Heart", "Smileys", "love sparkle");
-            add("💘", "Heart with Arrow", "Smileys", "cupid love");
-            add("💝", "Heart with Ribbon", "Smileys", "gift love");
-            add("💋", "Kiss Mark", "Smileys", "lips kiss");
-            add("💯", "Hundred Points", "Smileys", "100 perfect facts");
-            add("💢", "Anger Symbol", "Smileys", "angry mad");
-            add("💥", "Collision", "Smileys", "boom bang");
-            add("💫", "Dizzy Star", "Smileys", "sparkle star");
-            add("💦", "Sweat Droplets", "Smileys", "water sweat");
-            add("💨", "Dashing Away", "Smileys", "fast wind run");
-            add("🕳️", "Hole", "Smileys", "hole");
-            add("💬", "Speech Balloon", "Smileys", "chat message comment");
-            add("💭", "Thought Balloon", "Smileys", "think idea");
-            add("💤", "Zzz", "Smileys", "sleep tired");
-
-            // People & Body
-            add("👋", "Waving Hand", "People", "hello hi bye wave");
-            add("🤚", "Raised Back of Hand", "People", "stop hand");
-            add("🖐️", "Hand with Fingers Splayed", "People", "five high five");
-            add("✋", "Raised Hand", "People", "stop high five");
-            add("🖖", "Vulcan Salute", "People", "spock star trek");
-            add("🫱", "Rightwards Hand", "People", "hand reach new");
-            add("🫲", "Leftwards Hand", "People", "hand reach new");
-            add("🫳", "Palm Down Hand", "People", "drop dismiss new");
-            add("🫴", "Palm Up Hand", "People", "offer catch new");
-            add("🫷", "Leftwards Pushing Hand", "People", "push stop wait new");
-            add("🫸", "Rightwards Pushing Hand", "People", "push stop high five new");
-            add("👌", "OK Hand", "People", "ok nice perfect");
-            add("🤌", "Pinched Fingers", "People", "italian chef kiss");
-            add("🤏", "Pinching Hand", "People", "small tiny little");
-            add("✌️", "Victory Hand", "People", "peace two");
-            add("🤞", "Crossed Fingers", "People", "luck hope");
-            add("🫰", "Hand with Index and Thumb Crossed", "People", "finger heart money snap new");
-            add("🤟", "Love-You Gesture", "People", "rock love");
-            add("🤘", "Sign of Horns", "People", "rock metal");
-            add("🤙", "Call Me Hand", "People", "shaka chill call");
-            add("👈", "Point Left", "People", "left arrow");
-            add("👉", "Point Right", "People", "right arrow");
-            add("👆", "Point Up", "People", "up arrow");
-            add("🖕", "Middle Finger", "People", "rude");
-            add("👇", "Point Down", "People", "down arrow");
-            add("☝️", "Index Pointing Up", "People", "one idea wait");
-            add("🫵", "Index Pointing at Viewer", "People", "you point new");
-            add("👍", "Thumbs Up", "People", "yes ok good like approve");
-            add("👎", "Thumbs Down", "People", "no bad dislike");
-            add("✊", "Raised Fist", "People", "power solid");
-            add("👊", "Fist Bump", "People", "bro punch");
-            add("🤛", "Left Fist", "People", "bump");
-            add("🤜", "Right Fist", "People", "bump");
-            add("👏", "Clapping Hands", "People", "applause bravo clap");
-            add("🙌", "Raising Hands", "People", "hooray celebrate praise");
-            add("🫶", "Heart Hands", "People", "love heart new");
-            add("👐", "Open Hands", "People", "hug jazz");
-            add("🤲", "Palms Up Together", "People", "pray please");
-            add("🤝", "Handshake", "People", "deal agree partner");
-            add("🙏", "Folded Hands", "People", "please thanks pray");
-            add("✍️", "Writing Hand", "People", "write note");
-            add("💅", "Nail Polish", "People", "sassy nails");
-            add("🤳", "Selfie", "People", "phone camera");
-            add("💪", "Flexed Biceps", "People", "strong gym flex");
-            add("🦾", "Mechanical Arm", "People", "cyborg robot");
-            add("👂", "Ear", "People", "listen hear");
-            add("👃", "Nose", "People", "smell");
-            add("🧠", "Brain", "People", "smart think mind");
-            add("🫀", "Anatomical Heart", "People", "heart organ");
-            add("👀", "Eyes", "People", "look see watch sus");
-            add("👁️", "Eye", "People", "see look");
-            add("👅", "Tongue", "People", "taste");
-            add("👄", "Mouth", "People", "lips");
-            add("🫦", "Biting Lip", "People", "nervous flirt new");
-            add("👶", "Baby", "People", "child");
-            add("🧒", "Child", "People", "kid");
-            add("👦", "Boy", "People", "male");
-            add("👧", "Girl", "People", "female");
-            add("🧑", "Person", "People", "adult");
-            add("👨", "Man", "People", "male");
-            add("👩", "Woman", "People", "female");
-            add("🧔", "Person with Beard", "People", "beard");
-            add("👴", "Old Man", "People", "elder");
-            add("👵", "Old Woman", "People", "elder");
-            add("👨‍💻", "Technologist Man", "People", "dev coder programmer");
-            add("👩‍💻", "Technologist Woman", "People", "dev coder programmer");
-            add("🧑‍🎨", "Artist", "People", "paint design");
-            add("🧑‍🚀", "Astronaut", "People", "space rocket");
-            add("🧑‍🔬", "Scientist", "People", "lab research");
-            add("🧑‍⚕️", "Health Worker", "People", "doctor nurse");
-            add("🧑‍🍳", "Cook", "People", "chef food");
-            add("🧑‍🎓", "Student", "People", "graduate school");
-            add("🕵️", "Detective", "People", "spy search");
-            add("🥷", "Ninja", "People", "stealth");
-            add("🦸", "Superhero", "People", "hero");
-            add("🧙", "Mage", "People", "wizard magic");
-            add("🧛", "Vampire", "People", "dracula");
-            add("🧟", "Zombie", "People", "undead");
-            add("👑", "Crown", "People", "king queen royal");
-            add("🤦", "Facepalm", "People", "duh oops fail");
-            add("🤷", "Shrug", "People", "idk whatever");
-            add("🙋", "Person Raising Hand", "People", "question me");
-            add("🙇", "Person Bowing", "People", "sorry respect");
-            add("💃", "Woman Dancing", "People", "dance party");
-            add("🕺", "Man Dancing", "People", "dance party");
-            add("🏃", "Person Running", "People", "run fast");
-            add("🧘", "Person in Lotus Position", "People", "yoga zen calm");
-            add("🫂", "People Hugging", "People", "hug comfort");
-            add("👥", "Busts in Silhouette", "People", "users team group");
-            add("🗣️", "Speaking Head", "People", "talk shout");
-            add("👣", "Footprints", "People", "steps walk");
-
-            // Animals & Nature
-            add("🐶", "Dog Face", "Animals", "puppy dog pet");
-            add("🐱", "Cat Face", "Animals", "kitty cat pet");
-            add("🐭", "Mouse Face", "Animals", "mouse");
-            add("🐹", "Hamster", "Animals", "pet cute");
-            add("🐰", "Rabbit Face", "Animals", "bunny");
-            add("🦊", "Fox", "Animals", "fox clever");
-            add("🐻", "Bear", "Animals", "bear");
-            add("🐻‍❄️", "Polar Bear", "Animals", "arctic bear");
-            add("🐼", "Panda", "Animals", "panda cute");
-            add("🐨", "Koala", "Animals", "koala");
-            add("🐯", "Tiger Face", "Animals", "tiger");
-            add("🦁", "Lion", "Animals", "lion king");
-            add("🐮", "Cow Face", "Animals", "cow");
-            add("🐷", "Pig Face", "Animals", "pig");
-            add("🐸", "Frog", "Animals", "frog pepe");
-            add("🐵", "Monkey Face", "Animals", "monkey");
-            add("🐔", "Chicken", "Animals", "bird");
-            add("🐧", "Penguin", "Animals", "linux penguin");
-            add("🐦", "Bird", "Animals", "bird tweet");
-            add("🐦‍🔥", "Phoenix", "Animals", "fire bird rebirth new");
-            add("🐦‍⬛", "Black Bird", "Animals", "crow raven new");
-            add("🦅", "Eagle", "Animals", "bird");
-            add("🦆", "Duck", "Animals", "duck rubber");
-            add("🪿", "Goose", "Animals", "honk bird new");
-            add("🦉", "Owl", "Animals", "owl night wise");
-            add("🦇", "Bat", "Animals", "night vampire");
-            add("🐺", "Wolf", "Animals", "wolf");
-            add("🐴", "Horse Face", "Animals", "horse");
-            add("🦄", "Unicorn", "Animals", "magic unicorn");
-            add("🐝", "Honeybee", "Animals", "bee");
-            add("🐛", "Bug", "Animals", "bug code insect");
-            add("🦋", "Butterfly", "Animals", "nature pretty");
-            add("🐌", "Snail", "Animals", "slow");
-            add("🐞", "Lady Beetle", "Animals", "bug lucky");
-            add("🕷️", "Spider", "Animals", "web");
-            add("🦂", "Scorpion", "Animals", "scorpio");
-            add("🐢", "Turtle", "Animals", "slow turtle");
-            add("🐍", "Snake", "Animals", "python snake");
-            add("🦎", "Lizard", "Animals", "reptile");
-            add("🦖", "T-Rex", "Animals", "dinosaur");
-            add("🦕", "Sauropod", "Animals", "dinosaur");
-            add("🐙", "Octopus", "Animals", "octopus");
-            add("🪼", "Jellyfish", "Animals", "ocean sea new");
-            add("🦀", "Crab", "Animals", "rust crab");
-            add("🐬", "Dolphin", "Animals", "ocean");
-            add("🐳", "Whale", "Animals", "docker whale");
-            add("🦈", "Shark", "Animals", "shark");
-            add("🐊", "Crocodile", "Animals", "alligator");
-            add("🐘", "Elephant", "Animals", "elephant");
-            add("🦒", "Giraffe", "Animals", "tall");
-            add("🐪", "Camel", "Animals", "desert");
-            add("🦩", "Flamingo", "Animals", "pink bird");
-            add("🦚", "Peacock", "Animals", "bird");
-            add("🦜", "Parrot", "Animals", "party parrot");
-            add("🐉", "Dragon", "Animals", "dragon");
-            add("🐾", "Paw Prints", "Animals", "pet paw");
-            add("💐", "Bouquet", "Animals", "flowers");
-            add("🌸", "Cherry Blossom", "Animals", "flower spring sakura");
-            add("🪷", "Lotus", "Animals", "flower zen new");
-            add("🌹", "Rose", "Animals", "flower love");
-            add("🌺", "Hibiscus", "Animals", "flower");
-            add("🌻", "Sunflower", "Animals", "flower sun");
-            add("🌷", "Tulip", "Animals", "flower");
-            add("🪻", "Hyacinth", "Animals", "flower purple new");
-            add("🌱", "Seedling", "Animals", "grow plant");
-            add("🌲", "Evergreen Tree", "Animals", "tree forest");
-            add("🌳", "Deciduous Tree", "Animals", "tree");
-            add("🌴", "Palm Tree", "Animals", "beach tropical");
-            add("🌵", "Cactus", "Animals", "desert");
-            add("🌿", "Herb", "Animals", "plant leaf nature");
-            add("🍀", "Four Leaf Clover", "Animals", "luck green");
-            add("🍁", "Maple Leaf", "Animals", "autumn canada");
-            add("🍂", "Fallen Leaf", "Animals", "autumn");
-            add("🍄", "Mushroom", "Animals", "fungi");
-            add("🔥", "Fire", "Animals", "lit hot flame fire");
-            add("⚡", "High Voltage", "Animals", "lightning fast zap bolt");
-            add("✨", "Sparkles", "Animals", "magic shine stars new");
-            add("🌟", "Glowing Star", "Animals", "star shine");
-            add("⭐", "Star", "Animals", "star favorite");
-            add("☀️", "Sun", "Animals", "sunny day bright");
-            add("🌙", "Crescent Moon", "Animals", "night moon dark");
-            add("🌕", "Full Moon", "Animals", "moon night");
-            add("🌈", "Rainbow", "Animals", "color rainbow");
-            add("☁️", "Cloud", "Animals", "cloud weather");
-            add("⛅", "Sun Behind Cloud", "Animals", "weather");
-            add("⛈️", "Thunder Cloud", "Animals", "storm");
-            add("🌧️", "Cloud with Rain", "Animals", "rain weather");
-            add("❄️", "Snowflake", "Animals", "cold winter snow");
-            add("☃️", "Snowman", "Animals", "winter");
-            add("🌪️", "Tornado", "Animals", "storm wind");
-            add("💧", "Droplet", "Animals", "water drop");
-            add("🌊", "Water Wave", "Animals", "ocean sea wave");
-            add("☄️", "Comet", "Animals", "space meteor");
-            add("🪐", "Ringed Planet", "Animals", "saturn space");
-
-            // Food & Drink
-            add("🍏", "Green Apple", "Food", "apple fruit");
-            add("🍎", "Red Apple", "Food", "apple fruit");
-            add("🍊", "Tangerine", "Food", "orange fruit");
-            add("🍋", "Lemon", "Food", "sour citrus");
-            add("🍋‍🟩", "Lime", "Food", "citrus green new");
-            add("🍌", "Banana", "Food", "fruit");
-            add("🍉", "Watermelon", "Food", "summer fruit");
-            add("🍇", "Grapes", "Food", "fruit");
-            add("🍓", "Strawberry", "Food", "fruit berry");
-            add("🫐", "Blueberries", "Food", "berry fruit");
-            add("🍒", "Cherries", "Food", "fruit");
-            add("🍑", "Peach", "Food", "fruit");
-            add("🥭", "Mango", "Food", "fruit");
-            add("🍍", "Pineapple", "Food", "fruit");
-            add("🥥", "Coconut", "Food", "tropical");
-            add("🥑", "Avocado", "Food", "avocado");
-            add("🌶️", "Hot Pepper", "Food", "spicy chili");
-            add("🌽", "Ear of Corn", "Food", "corn");
-            add("🥕", "Carrot", "Food", "vegetable");
-            add("🧄", "Garlic", "Food", "cook");
-            add("🥐", "Croissant", "Food", "bread french");
-            add("🍞", "Bread", "Food", "toast");
-            add("🧀", "Cheese Wedge", "Food", "cheese");
-            add("🍳", "Cooking Egg", "Food", "breakfast");
-            add("🥞", "Pancakes", "Food", "breakfast");
-            add("🧇", "Waffle", "Food", "breakfast");
-            add("🥩", "Cut of Meat", "Food", "steak");
-            add("🍗", "Poultry Leg", "Food", "chicken");
-            add("🌭", "Hot Dog", "Food", "fast food");
-            add("🍔", "Hamburger", "Food", "burger food");
-            add("🍟", "French Fries", "Food", "fries food");
-            add("🍕", "Pizza", "Food", "pizza food");
-            add("🥪", "Sandwich", "Food", "lunch");
-            add("🌮", "Taco", "Food", "taco food");
-            add("🌯", "Burrito", "Food", "wrap");
-            add("🥗", "Green Salad", "Food", "healthy");
-            add("🍝", "Spaghetti", "Food", "pasta");
-            add("🍜", "Steaming Bowl", "Food", "ramen noodles");
-            add("🍛", "Curry Rice", "Food", "curry");
-            add("🍣", "Sushi", "Food", "sushi japanese");
-            add("🥟", "Dumpling", "Food", "gyoza");
-            add("🍿", "Popcorn", "Food", "movie popcorn drama");
-            add("🍦", "Soft Ice Cream", "Food", "ice cream dessert");
-            add("🍩", "Doughnut", "Food", "donut sweet");
-            add("🍪", "Cookie", "Food", "cookie snack");
-            add("🎂", "Birthday Cake", "Food", "cake birthday party");
-            add("🍰", "Shortcake", "Food", "cake dessert");
-            add("🧁", "Cupcake", "Food", "dessert");
-            add("🍫", "Chocolate Bar", "Food", "chocolate sweet");
-            add("🍬", "Candy", "Food", "sweet");
-            add("🍯", "Honey Pot", "Food", "sweet");
-            add("☕", "Hot Beverage", "Food", "coffee tea morning");
-            add("🍵", "Teacup", "Food", "tea matcha");
-            add("🧋", "Bubble Tea", "Food", "boba tea");
-            add("🥤", "Cup with Straw", "Food", "soda drink");
-            add("🧃", "Beverage Box", "Food", "juice");
-            add("🍺", "Beer Mug", "Food", "beer cheers");
-            add("🥂", "Clinking Glasses", "Food", "cheers toast celebrate");
-            add("🍷", "Wine Glass", "Food", "wine drink");
-            add("🍸", "Cocktail Glass", "Food", "martini drink");
-            add("🧊", "Ice", "Food", "cold cube");
-
-            // Travel & Places
-            add("🌍", "Globe Europe-Africa", "Travel", "earth world global");
-            add("🌎", "Globe Americas", "Travel", "earth world");
-            add("🌏", "Globe Asia-Australia", "Travel", "earth world");
-            add("🗺️", "World Map", "Travel", "map");
-            add("🧭", "Compass", "Travel", "navigate direction");
-            add("🏔️", "Snow-Capped Mountain", "Travel", "mountain");
-            add("🌋", "Volcano", "Travel", "lava");
-            add("🏖️", "Beach with Umbrella", "Travel", "vacation summer");
-            add("🏜️", "Desert", "Travel", "sahara sand");
-            add("🏝️", "Desert Island", "Travel", "island");
-            add("🏙️", "Cityscape", "Travel", "city buildings");
-            add("🏠", "House", "Travel", "home");
-            add("🏢", "Office Building", "Travel", "work office");
-            add("🏥", "Hospital", "Travel", "medical");
-            add("🏫", "School", "Travel", "education");
-            add("🕌", "Mosque", "Travel", "islam");
-            add("⛪", "Church", "Travel", "religion");
-            add("🗼", "Tokyo Tower", "Travel", "japan");
-            add("🗽", "Statue of Liberty", "Travel", "nyc");
-            add("🚗", "Automobile", "Travel", "car drive");
-            add("🚕", "Taxi", "Travel", "cab");
-            add("🚌", "Bus", "Travel", "transit");
-            add("🏎️", "Racing Car", "Travel", "fast f1");
-            add("🚓", "Police Car", "Travel", "police");
-            add("🚑", "Ambulance", "Travel", "emergency");
-            add("🚒", "Fire Engine", "Travel", "fire");
-            add("🚲", "Bicycle", "Travel", "bike");
-            add("🏍️", "Motorcycle", "Travel", "moto");
-            add("🚄", "High-Speed Train", "Travel", "train");
-            add("✈️", "Airplane", "Travel", "flight travel");
-            add("🚀", "Rocket", "Travel", "launch ship fast space");
-            add("🛸", "Flying Saucer", "Travel", "ufo alien");
-            add("⛵", "Sailboat", "Travel", "boat sea");
-            add("⚓", "Anchor", "Travel", "ship");
-            add("⛽", "Fuel Pump", "Travel", "gas");
-            add("🚦", "Traffic Light", "Travel", "signal");
-            add("⏰", "Alarm Clock", "Travel", "time reminder");
-            add("⏱️", "Stopwatch", "Travel", "timer fast");
-            add("⏳", "Hourglass", "Travel", "wait loading time");
-            add("⌚", "Watch", "Travel", "time");
-            add("🎆", "Fireworks", "Travel", "celebrate");
-            add("🎇", "Sparkler", "Travel", "party");
-            add("🌃", "Night with Stars", "Travel", "city night");
-            add("🌅", "Sunrise", "Travel", "morning");
-            add("🌆", "Cityscape at Dusk", "Travel", "sunset");
-
-            // Activities
-            add("🎃", "Jack-O-Lantern", "Activities", "halloween pumpkin");
-            add("🎄", "Christmas Tree", "Activities", "holiday");
-            add("🎉", "Party Popper", "Activities", "tada celebrate congrats party");
-            add("🎊", "Confetti Ball", "Activities", "party celebrate");
-            add("🎈", "Balloon", "Activities", "birthday party");
-            add("🎁", "Wrapped Gift", "Activities", "present gift");
-            add("🎀", "Ribbon", "Activities", "bow");
-            add("🏆", "Trophy", "Activities", "win award champion");
-            add("🥇", "1st Place Medal", "Activities", "gold first win");
-            add("🥈", "2nd Place Medal", "Activities", "silver");
-            add("🥉", "3rd Place Medal", "Activities", "bronze");
-            add("🏅", "Sports Medal", "Activities", "award");
-            add("⚽", "Soccer Ball", "Activities", "football sport");
-            add("🏀", "Basketball", "Activities", "sport");
-            add("🏈", "American Football", "Activities", "sport");
-            add("⚾", "Baseball", "Activities", "sport");
-            add("🎾", "Tennis", "Activities", "sport");
-            add("🏐", "Volleyball", "Activities", "sport");
-            add("🎱", "Pool 8 Ball", "Activities", "billiards");
-            add("🏓", "Ping Pong", "Activities", "table tennis");
-            add("🥊", "Boxing Glove", "Activities", "fight sport");
-            add("🏋️", "Weight Lifting", "Activities", "gym workout");
-            add("🎯", "Direct Hit", "Activities", "target goal bullseye");
-            add("🎮", "Video Game", "Activities", "gaming controller play");
-            add("🕹️", "Joystick", "Activities", "arcade game");
-            add("🎲", "Game Die", "Activities", "dice random game");
-            add("🧩", "Puzzle Piece", "Activities", "puzzle");
-            add("♟️", "Chess Pawn", "Activities", "chess");
-            add("🃏", "Joker", "Activities", "card");
-            add("🎭", "Performing Arts", "Activities", "theater drama");
-            add("🎨", "Artist Palette", "Activities", "art design paint");
-            add("🎬", "Clapper Board", "Activities", "movie video film");
-            add("🎤", "Microphone", "Activities", "sing karaoke");
-            add("🎧", "Headphone", "Activities", "music audio listen");
-            add("🎵", "Musical Note", "Activities", "music song");
-            add("🎶", "Musical Notes", "Activities", "music song");
-            add("🎸", "Guitar", "Activities", "music rock");
-            add("🎹", "Musical Keyboard", "Activities", "piano");
-            add("🥁", "Drum", "Activities", "music");
-
-            // Objects
-            add("👓", "Glasses", "Objects", "nerd read");
-            add("🕶️", "Sunglasses", "Objects", "cool shades");
-            add("👕", "T-Shirt", "Objects", "clothes");
-            add("👟", "Running Shoe", "Objects", "sneaker");
-            add("🎒", "Backpack", "Objects", "school bag");
-            add("💎", "Gem Stone", "Objects", "diamond jewel");
-            add("💍", "Ring", "Objects", "wedding");
-            add("📱", "Mobile Phone", "Objects", "phone smartphone");
-            add("📲", "Phone with Arrow", "Objects", "call");
-            add("☎️", "Telephone", "Objects", "call");
-            add("💻", "Laptop", "Objects", "computer code dev pc");
-            add("🖥️", "Desktop Computer", "Objects", "pc monitor");
-            add("🖨️", "Printer", "Objects", "print");
-            add("⌨️", "Keyboard", "Objects", "type keyboard");
-            add("🖱️", "Computer Mouse", "Objects", "mouse click");
-            add("💾", "Floppy Disk", "Objects", "save");
-            add("💿", "Optical Disk", "Objects", "cd");
-            add("📷", "Camera", "Objects", "photo picture");
-            add("📹", "Video Camera", "Objects", "video record");
-            add("📺", "Television", "Objects", "tv");
-            add("🔋", "Battery", "Objects", "power energy");
-            add("🪫", "Low Battery", "Objects", "empty dead new");
-            add("🔌", "Electric Plug", "Objects", "plugin power");
-            add("💡", "Light Bulb", "Objects", "idea tip smart");
-            add("🔦", "Flashlight", "Objects", "light search");
-            add("🕯️", "Candle", "Objects", "light");
-            add("💰", "Money Bag", "Objects", "money cash price");
-            add("💵", "Dollar Banknote", "Objects", "cash usd");
-            add("💳", "Credit Card", "Objects", "pay card");
-            add("🧾", "Receipt", "Objects", "bill");
-            add("📧", "E-Mail", "Objects", "email mail message");
-            add("📨", "Incoming Envelope", "Objects", "mail");
-            add("📩", "Envelope with Arrow", "Objects", "send mail");
-            add("📦", "Package", "Objects", "box ship npm release");
-            add("🏷️", "Label", "Objects", "tag price");
-            add("📝", "Memo", "Objects", "note edit write");
-            add("✏️", "Pencil", "Objects", "edit draw");
-            add("🖊️", "Pen", "Objects", "write");
-            add("📁", "File Folder", "Objects", "folder directory");
-            add("📂", "Open Folder", "Objects", "folder open");
-            add("📄", "Page Facing Up", "Objects", "file doc document");
-            add("📅", "Calendar", "Objects", "date schedule");
-            add("📋", "Clipboard", "Objects", "paste copy clipboard");
-            add("📌", "Pushpin", "Objects", "pin save");
-            add("📍", "Round Pushpin", "Objects", "location pin");
-            add("📎", "Paperclip", "Objects", "attach file");
-            add("🔗", "Link", "Objects", "url chain link");
-            add("📏", "Straight Ruler", "Objects", "measure");
-            add("✂️", "Scissors", "Objects", "cut trim");
-            add("🗑️", "Wastebasket", "Objects", "delete trash");
-            add("📊", "Bar Chart", "Objects", "stats data analytics");
-            add("📈", "Chart Increasing", "Objects", "growth stonks up");
-            add("📉", "Chart Decreasing", "Objects", "down drop");
-            add("📚", "Books", "Objects", "docs read study");
-            add("📖", "Open Book", "Objects", "read");
-            add("🔖", "Bookmark", "Objects", "save");
-            add("🔍", "Magnifying Glass", "Objects", "search find");
-            add("🔒", "Locked", "Objects", "security private lock");
-            add("🔓", "Unlocked", "Objects", "open unlock");
-            add("🔑", "Key", "Objects", "password auth key");
-            add("🗝️", "Old Key", "Objects", "secret");
-            add("🔨", "Hammer", "Objects", "build tool");
-            add("🪓", "Axe", "Objects", "chop");
-            add("🔧", "Wrench", "Objects", "tool fix config");
-            add("🪛", "Screwdriver", "Objects", "tool");
-            add("🛠️", "Hammer and Wrench", "Objects", "tools build dev");
-            add("⚙️", "Gear", "Objects", "settings config");
-            add("🧲", "Magnet", "Objects", "attract");
-            add("🪜", "Ladder", "Objects", "climb");
-            add("💣", "Bomb", "Objects", "boom");
-            add("🛡️", "Shield", "Objects", "security protect");
-            add("⚔️", "Crossed Swords", "Objects", "battle fight");
-            add("🧪", "Test Tube", "Objects", "test experiment lab");
-            add("🧫", "Petri Dish", "Objects", "science");
-            add("🧬", "DNA", "Objects", "science bio");
-            add("🔬", "Microscope", "Objects", "science");
-            add("🔭", "Telescope", "Objects", "space stars");
-            add("📡", "Satellite Antenna", "Objects", "signal");
-            add("💊", "Pill", "Objects", "medicine");
-            add("🩺", "Stethoscope", "Objects", "doctor");
-            add("🩹", "Adhesive Bandage", "Objects", "fix patch");
-            add("🔔", "Bell", "Objects", "notification alert");
-            add("🔕", "Bell with Slash", "Objects", "mute silent");
-            add("📢", "Loudspeaker", "Objects", "announce megaphone");
-            add("📣", "Megaphone", "Objects", "announce");
-            add("🪩", "Mirror Ball", "Objects", "disco party new");
-            add("🪪", "Identification Card", "Objects", "id badge new");
-            add("🪬", "Hamsa", "Objects", "protection new");
-
-            // Symbols
-            add("✅", "Check Mark Button", "Symbols", "done yes ok pass");
-            add("☑️", "Check Box with Check", "Symbols", "done");
-            add("✔️", "Check Mark", "Symbols", "yes");
-            add("❌", "Cross Mark", "Symbols", "no wrong error fail");
-            add("❎", "Cross Mark Button", "Symbols", "no");
-            add("⚠️", "Warning", "Symbols", "alert caution warn");
-            add("🚫", "Prohibited", "Symbols", "no ban block");
-            add("⛔", "No Entry", "Symbols", "stop block");
-            add("🔞", "No One Under 18", "Symbols", "nsfw");
-            add("❓", "Question Mark", "Symbols", "what help ask");
-            add("❔", "White Question Mark", "Symbols", "question");
-            add("❗", "Exclamation Mark", "Symbols", "important alert");
-            add("‼️", "Double Exclamation", "Symbols", "urgent");
-            add("⁉️", "Exclamation Question", "Symbols", "what");
-            add("ℹ️", "Information", "Symbols", "info help");
-            add("🔴", "Red Circle", "Symbols", "red dot live");
-            add("🟠", "Orange Circle", "Symbols", "orange dot");
-            add("🟡", "Yellow Circle", "Symbols", "yellow dot");
-            add("🟢", "Green Circle", "Symbols", "green dot online");
-            add("🔵", "Blue Circle", "Symbols", "blue dot");
-            add("🟣", "Purple Circle", "Symbols", "purple dot");
-            add("🟤", "Brown Circle", "Symbols", "brown dot");
-            add("⚫", "Black Circle", "Symbols", "black dot");
-            add("⚪", "White Circle", "Symbols", "white dot");
-            add("🟥", "Red Square", "Symbols", "red");
-            add("🟧", "Orange Square", "Symbols", "orange");
-            add("🟨", "Yellow Square", "Symbols", "yellow");
-            add("🟩", "Green Square", "Symbols", "green");
-            add("🟦", "Blue Square", "Symbols", "blue");
-            add("🟪", "Purple Square", "Symbols", "purple");
-            add("⬛", "Black Large Square", "Symbols", "black");
-            add("⬜", "White Large Square", "Symbols", "white");
-            add("➕", "Plus", "Symbols", "add more");
-            add("➖", "Minus", "Symbols", "remove subtract");
-            add("✖️", "Multiply", "Symbols", "times");
-            add("➗", "Divide", "Symbols", "divide");
-            add("♾️", "Infinity", "Symbols", "forever loop");
-            add("♻️", "Recycling", "Symbols", "recycle loop");
-            add("🔄", "Counterclockwise Arrows", "Symbols", "refresh sync reload");
-            add("🔁", "Repeat Button", "Symbols", "loop");
-            add("🔀", "Shuffle Tracks", "Symbols", "random");
-            add("▶️", "Play Button", "Symbols", "play start");
-            add("⏸️", "Pause Button", "Symbols", "pause stop");
-            add("⏹️", "Stop Button", "Symbols", "stop");
-            add("⏭️", "Next Track", "Symbols", "next skip");
-            add("⏮️", "Last Track", "Symbols", "prev back");
-            add("⬆️", "Up Arrow", "Symbols", "up");
-            add("⬇️", "Down Arrow", "Symbols", "down");
-            add("⬅️", "Left Arrow", "Symbols", "left");
-            add("➡️", "Right Arrow", "Symbols", "right");
-            add("🆕", "NEW Button", "Symbols", "new fresh");
-            add("🆙", "UP! Button", "Symbols", "up level");
-            add("🆗", "OK Button", "Symbols", "ok");
-            add("🆓", "FREE Button", "Symbols", "free");
-            add("🆒", "COOL Button", "Symbols", "cool");
-            add("🆘", "SOS Button", "Symbols", "help sos");
-            add("🆔", "ID Button", "Symbols", "id");
-            add("©️", "Copyright", "Symbols", "copyright");
-            add("®️", "Registered", "Symbols", "registered");
-            add("™️", "Trade Mark", "Symbols", "trademark");
-            add("0️⃣", "Keycap 0", "Symbols", "zero 0");
-            add("1️⃣", "Keycap 1", "Symbols", "one 1");
-            add("2️⃣", "Keycap 2", "Symbols", "two 2");
-            add("3️⃣", "Keycap 3", "Symbols", "three 3");
-            add("4️⃣", "Keycap 4", "Symbols", "four 4");
-            add("5️⃣", "Keycap 5", "Symbols", "five 5");
-            add("6️⃣", "Keycap 6", "Symbols", "six 6");
-            add("7️⃣", "Keycap 7", "Symbols", "seven 7");
-            add("8️⃣", "Keycap 8", "Symbols", "eight 8");
-            add("9️⃣", "Keycap 9", "Symbols", "nine 9");
-            add("🔟", "Keycap 10", "Symbols", "ten 10");
-            add("#️⃣", "Keycap #", "Symbols", "hash number");
-            add("*️⃣", "Keycap *", "Symbols", "star asterisk");
-
-            // Flags — Special + ALL World Country Flags (ISO 3166-1)
-            add("🏁", "Chequered Flag", "Flags", "finish race done flag");
-            add("🚩", "Triangular Flag", "Flags", "red flag alert");
-            add("🎌", "Crossed Flags", "Flags", "japan celebrate");
-            add("🏴", "Black Flag", "Flags", "black flag");
-            add("🏳️", "White Flag", "Flags", "surrender peace flag");
-            add("🏳️‍🌈", "Rainbow Flag", "Flags", "pride rainbow");
-            add("🏳️‍⚧️", "Transgender Flag", "Flags", "pride trans");
-            add("🏴‍☠️", "Pirate Flag", "Flags", "pirate skull");
-
-            string[] countries =
-            {
-                "DZ:Algeria", "PS:Palestine", "MA:Morocco", "TN:Tunisia", "EG:Egypt", "SA:Saudi Arabia", "AE:United Arab Emirates",
-                "QA:Qatar", "KW:Kuwait", "BH:Bahrain", "OM:Oman", "JO:Jordan", "LB:Lebanon", "SY:Syria", "IQ:Iraq", "LY:Libya",
-                "SD:Sudan", "YE:Yemen", "MR:Mauritania", "SO:Somalia", "DJ:Djibouti", "KM:Comoros",
-                "US:United States", "GB:United Kingdom", "CA:Canada", "AU:Australia", "NZ:New Zealand", "IE:Ireland",
-                "FR:France", "DE:Germany", "IT:Italy", "ES:Spain", "PT:Portugal", "NL:Netherlands", "BE:Belgium", "LU:Luxembourg",
-                "CH:Switzerland", "AT:Austria", "SE:Sweden", "NO:Norway", "DK:Denmark", "FI:Finland", "IS:Iceland",
-                "PL:Poland", "CZ:Czechia", "SK:Slovakia", "HU:Hungary", "RO:Romania", "BG:Bulgaria", "GR:Greece",
-                "HR:Croatia", "SI:Slovenia", "RS:Serbia", "BA:Bosnia and Herzegovina", "ME:Montenegro", "MK:North Macedonia",
-                "AL:Albania", "XK:Kosovo", "UA:Ukraine", "BY:Belarus", "MD:Moldova", "LT:Lithuania", "LV:Latvia", "EE:Estonia",
-                "RU:Russia", "TR:Turkey", "CY:Cyprus", "MT:Malta", "MC:Monaco", "AD:Andorra", "SM:San Marino", "VA:Vatican City", "LI:Liechtenstein",
-                "JP:Japan", "KR:South Korea", "KP:North Korea", "CN:China", "TW:Taiwan", "HK:Hong Kong", "MO:Macau",
-                "IN:India", "PK:Pakistan", "BD:Bangladesh", "LK:Sri Lanka", "NP:Nepal", "BT:Bhutan", "MV:Maldives", "AF:Afghanistan",
-                "IR:Iran", "ID:Indonesia", "MY:Malaysia", "SG:Singapore", "TH:Thailand", "VN:Vietnam", "PH:Philippines",
-                "MM:Myanmar", "KH:Cambodia", "LA:Laos", "BN:Brunei", "TL:Timor-Leste", "MN:Mongolia",
-                "KZ:Kazakhstan", "UZ:Uzbekistan", "TM:Turkmenistan", "KG:Kyrgyzstan", "TJ:Tajikistan", "AZ:Azerbaijan", "AM:Armenia", "GE:Georgia",
-                "BR:Brazil", "AR:Argentina", "MX:Mexico", "CO:Colombia", "CL:Chile", "PE:Peru", "VE:Venezuela", "EC:Ecuador",
-                "BO:Bolivia", "PY:Paraguay", "UY:Uruguay", "GY:Guyana", "SR:Suriname", "PA:Panama", "CR:Costa Rica",
-                "NI:Nicaragua", "HN:Honduras", "SV:El Salvador", "GT:Guatemala", "BZ:Belize", "CU:Cuba", "JM:Jamaica",
-                "HT:Haiti", "DO:Dominican Republic", "PR:Puerto Rico", "TT:Trinidad and Tobago", "BS:Bahamas", "BB:Barbados",
-                "ZA:South Africa", "NG:Nigeria", "KE:Kenya", "GH:Ghana", "ET:Ethiopia", "TZ:Tanzania", "UG:Uganda",
-                "SN:Senegal", "CI:Cote d'Ivoire", "CM:Cameroon", "ML:Mali", "NE:Niger", "BF:Burkina Faso", "TD:Chad",
-                "CD:DR Congo", "CG:Congo", "AO:Angola", "MZ:Mozambique", "MG:Madagascar", "ZW:Zimbabwe", "ZM:Zambia",
-                "BW:Botswana", "NA:Namibia", "RW:Rwanda", "BI:Burundi", "MW:Malawi", "GA:Gabon", "GN:Guinea", "SL:Sierra Leone",
-                "LR:Liberia", "TG:Togo", "BJ:Benin", "GM:Gambia", "GW:Guinea-Bissau", "CV:Cabo Verde", "MU:Mauritius", "SC:Seychelles",
-                "ER:Eritrea", "SS:South Sudan", "CF:Central African Republic", "GQ:Equatorial Guinea", "LS:Lesotho", "SZ:Eswatini",
-                "FJ:Fiji", "PG:Papua New Guinea", "WS:Samoa", "TO:Tonga", "VU:Vanuatu", "SB:Solomon Islands", "FM:Micronesia",
-                "EU:European Union", "UN:United Nations"
-            };
-            foreach (string entry in countries)
-            {
-                int sep = entry.IndexOf(':');
-                string code = entry.Substring(0, sep);
-                string name = entry.Substring(sep + 1);
-                string flag = char.ConvertFromUtf32(0x1F1E6 + (code[0] - 'A')) + char.ConvertFromUtf32(0x1F1E6 + (code[1] - 'A'));
-                add(flag, name + " Flag", "Flags", "flag country " + code.ToLowerInvariant() + " " + name.ToLowerInvariant());
-            }
-
-            return l;
-        }
+        // ---------- Expanded Kaomojis (200+) ----------
 
         static List<ExtraItem> BuildKaomojis()
         {
@@ -1122,6 +510,16 @@ namespace SmartClipboard
             add("(o^▽^o)", "Cheerful", "Happy", "cheerful");
             add("٩(◕‿◕｡)۶", "Excited Dance", "Happy", "yay excited");
             add("(„• ᴗ •„)", "Blushing Smile", "Happy", "shy cute");
+            add("(＾▽＾)", "Big Grin", "Happy", "grin smile");
+            add("(☆^ー^☆)", "Starry Grin", "Happy", "stars happy");
+            add("(*°▽°*)", "Delighted", "Happy", "joy");
+            add("(b ᵔ▽ᵔ)b", "Thumbs Up Happy", "Happy", "good nice");
+            add("╰(*°▽°*)╯", "Arms Up Joy", "Happy", "yay celebrate");
+            add("ヽ(・∀・)ﾉ", "Hello Wave", "Happy", "hi wave");
+            add("(*^‿^*)", "Gentle Smile", "Happy", "warm");
+            add("(´｡• ᵕ •｡`)", "Soft Smile", "Happy", "cute soft");
+            add("ヾ(＾∇＾)", "Friendly Wave", "Happy", "hi hello");
+            add("( ﾟヮﾟ)", "Excited", "Happy", "yay");
 
             // Love
             add("(づ｡◕‿‿◕｡)づ", "Big Hug", "Love", "hug cuddle love");
@@ -1135,6 +533,13 @@ namespace SmartClipboard
             add("(´,,•ω•,,)♡", "Shy Love", "Love", "shy cute love");
             add("(*˘︶˘*).｡.:*♡", "Dreamy Love", "Love", "dreamy love");
             add("⊂((・▽・))⊃", "Open Hug", "Love", "hug");
+            add("(ɔ◔‿◔)ɔ ♥", "Giving Heart", "Love", "heart offer");
+            add("♥(ˆ⌣ˆԅ)", "Affection", "Love", "love");
+            add("( ˘ ³˘)♥︎", "Sweet Kiss", "Love", "kiss");
+            add("(´∀｀)♡", "Happy Love", "Love", "love");
+            add("ヽ(♡‿♡)ノ", "Adoring", "Love", "adore");
+            add("♡〜٩( ˃́▿˂̀ )۶〜♡", "Heart Party", "Love", "love yay");
+            add("(っ´▽`)っ", "Come Here Hug", "Love", "hug");
 
             // Shrug
             add("¯\\_(ツ)_/¯", "Classic Shrug", "Shrug", "idk whatever shrug");
@@ -1146,6 +551,12 @@ namespace SmartClipboard
             add("(・_・;)", "Awkward", "Shrug", "awkward sweat");
             add("(・・ ) ?", "Confused", "Shrug", "question what");
             add("(◎_◎;)", "Confused Sweat", "Shrug", "nervous what");
+            add("┐(‘～`；)┌", "Dunno", "Shrug", "idk");
+            add("ヽ(ー_ー )ノ", "Tired Shrug", "Shrug", "meh");
+            add("¯\\_(⊙_ʖ⊙)_/¯", "Weird Shrug", "Shrug", "idk");
+            add("(´･_･`)", "Unsure", "Shrug", "hmm unsure");
+            add("(-_-;)", "Sweatdrop", "Shrug", "awkward");
+            add("(￣▽￣*)ゞ", "Sheepish", "Shrug", "oops sorry");
 
             // Sad
             add("(ಥ﹏ಥ)", "Crying", "Sad", "cry sob sad");
@@ -1159,6 +570,13 @@ namespace SmartClipboard
             add("ಥ_ಥ", "Staring Tears", "Sad", "sad shocked");
             add("(´;ω;`)", "Whimper", "Sad", "sad");
             add("(ノ_<。)", "Wiping Tears", "Sad", "cry");
+            add("(μ_μ)", "Downcast", "Sad", "sad");
+            add("(｡╯︵╰｡)", "Lonely", "Sad", "sad");
+            add("o(TヘTo)", "Sobbing", "Sad", "cry");
+            add("(っ´ω`c)", "Curled Up", "Sad", "comfort");
+            add("(；へ：)", "Holding Tears", "Sad", "sad");
+            add("｡ﾟ(ﾟ´Д｀ﾟ)ﾟ｡", "Bawling", "Sad", "cry loud");
+            add("( ._.)", "Looking Down", "Sad", "sad shy");
 
             // Angry
             add("(╯°□°）╯︵ ┻━┻", "Flip Table", "Angry", "table flip rage mad");
@@ -1173,6 +591,12 @@ namespace SmartClipboard
             add("(；一_一)", "Unimpressed", "Angry", "meh annoyed");
             add("(ノಠ益ಠ)ノ彡┻━┻", "Rage Flip", "Angry", "table flip mad");
             add("凸(￣ヘ￣)", "Rude", "Angry", "mad");
+            add("(ﾒ` ﾛ ´)", "Yelling", "Angry", "shout mad");
+            add("ψ( ` ∇ ´ )ψ", "Evil Laugh", "Angry", "evil");
+            add("(ノ°益°)ノ", "Outraged", "Angry", "mad");
+            add("(◣_◢)", "Glare", "Angry", "angry glare");
+            add("(눈_눈)", "Deadpan Stare", "Angry", "unimpressed");
+            add("┌∩┐(◣_◢)┌∩┐", "Double Flip Off", "Angry", "rude mad");
 
             // Shock
             add("(⊙_⊙)", "Wide Eyed", "Shock", "shocked wow surprised");
@@ -1183,6 +607,11 @@ namespace SmartClipboard
             add("ヽ(°〇°)ﾉ", "Whoa", "Shock", "whoa omg");
             add("щ(゜ロ゜щ)", "What?!", "Shock", "what shock");
             add("(⊙_◎)", "Mind Blown", "Shock", "crazy confused");
+            add("(°ロ°)!", "Gasp", "Shock", "gasp");
+            add("Σ(O_O)", "Shocked Stiff", "Shock", "shock");
+            add("(；ﾟДﾟ)", "OMG", "Shock", "omg");
+            add("w(°ｏ°)w", "Amazed", "Shock", "wow");
+            add("(ﾉﾟ0ﾟ)ﾉ", "Surprised Hands", "Shock", "wow");
 
             // Smug
             add("( ͡° ͜ʖ ͡°)", "Lenny Face", "Smug", "lenny smug meme wink");
@@ -1197,6 +626,11 @@ namespace SmartClipboard
             add("(ゝω・)☆", "Sparkle Wink", "Smug", "wink star");
             add("UwU", "UwU", "Smug", "uwu cute");
             add("OwO", "OwO", "Smug", "owo curious");
+            add("( ‾́ ◡ ‾́ )", "Satisfied", "Smug", "proud smug");
+            add("(￣ω￣)", "Smug Cat", "Smug", "smug");
+            add("(｡•̀ᴗ-)✧", "Confident Wink", "Smug", "wink");
+            add("ಠ‿ಠ", "Mischievous", "Smug", "evil smug");
+            add("(☞⌐■_■)☞", "Cool Point", "Smug", "cool ayy");
 
             // Cool
             add("(⌐■_■)", "Deal With It", "Cool", "sunglasses cool");
@@ -1209,6 +643,12 @@ namespace SmartClipboard
             add("(*￣ii￣)", "Boss", "Cool", "cool");
             add("ᕦ(ò_óˇ)ᕤ", "Flexing", "Cool", "strong gym flex");
             add("┌( ಠ_ಠ)┘", "Walking Away", "Cool", "walk nope");
+            add("ʕ•̀ω•́ʔ✧", "Ready Bear", "Cool", "cool");
+            add("ヽ(⌐■_■)ノ♪♬", "Party DJ", "Cool", "music party");
+            add("(っ▀¯▀)つ", "Cool Hug", "Cool", "cool");
+            add("┌(・。・)┘♪", "Vibing", "Cool", "dance vibe");
+            add("(=_=) zzZ", "Sleepy", "Cool", "tired");
+            add("m(_ _)m", "Deep Bow", "Cool", "sorry thanks japan");
 
             // Animals
             add("ʕ•ᴥ•ʔ", "Bear", "Animals", "bear cute");
@@ -1216,6 +656,8 @@ namespace SmartClipboard
             add("(=^･ω･^=)", "Cat", "Animals", "cat kitty meow");
             add("(=^･ｪ･^=)", "Fluffy Cat", "Animals", "cat");
             add("(^・ω・^ )", "Curious Cat", "Animals", "cat");
+            add("(=｀ω´=)", "Grumpy Cat", "Animals", "cat");
+            add("(^._.^)ﾉ", "Waving Cat", "Animals", "cat");
             add("▼・ᴥ・▼", "Dog", "Animals", "dog puppy");
             add("∪･ω･∪", "Puppy", "Animals", "dog cute");
             add("／(•ㅅ•)＼", "Bunny", "Animals", "rabbit bunny");
@@ -1223,9 +665,30 @@ namespace SmartClipboard
             add("<コ:彡", "Squid", "Animals", "squid ocean");
             add("ᄽὁȍ ̪ őὀᄿ", "Spider", "Animals", "spider");
             add("Ƹ̵̡Ӝ̵̨̄Ʒ", "Butterfly", "Animals", "butterfly");
+            add("><(((º>", "Fish", "Animals", "fish");
+            add("ʕ·͡ᴥ·ʔ", "Polar Bear", "Animals", "bear");
+            add("(ㅇㅅㅇ❀)", "Cute Bunny", "Animals", "bunny");
+
+            // Decor / Aesthetic Text Dividers
+            add("✧･ﾟ: *✧･ﾟ:*", "Sparkle Trail", "Decor", "sparkle aesthetic divider");
+            add("*:･ﾟ✧*:･ﾟ✧", "Sparkle End", "Decor", "sparkle aesthetic");
+            add("⋆｡°✩", "Star Dust", "Decor", "stars aesthetic");
+            add("｡･:*:･ﾟ★,｡･:*:･ﾟ☆", "Star Ribbon", "Decor", "stars divider");
+            add("━━━━━━━━━━━━", "Heavy Divider", "Decor", "line separator");
+            add("────────────", "Thin Divider", "Decor", "line separator");
+            add("•·················•", "Dotted Divider", "Decor", "dots separator");
+            add("≪ ◦ ❖ ◦ ≫", "Diamond Ornament", "Decor", "ornament divider");
+            add("╰── ⋅ ⋅ ── ✩ ── ⋅ ⋅ ──╯", "Star Banner", "Decor", "banner divider");
+            add("┌─── ･ ｡ﾟ☆: *.☽ .* :☆ﾟ. ───┐", "Moon Frame Top", "Decor", "moon aesthetic");
+            add("└─── ･ ｡ﾟ☆: *.☽ .* :☆ﾟ. ───┘", "Moon Frame Bottom", "Decor", "moon aesthetic");
+            add("Loading… ██████▒▒▒▒ 60%", "Loading Bar", "Decor", "progress bar fun");
+            add("▄︻デ══━一", "Pew Pew", "Decor", "meme text art");
+            add("(っ◔◡◔)っ ♥", "Sweet Offer", "Decor", "cute heart");
 
             return l;
         }
+
+        // ---------- Symbols ----------
 
         static List<ExtraItem> BuildSymbols()
         {
@@ -1430,6 +893,25 @@ namespace SmartClipboard
             add("␣", "Space", "Keys", "space key keyboard");
             add("⊞", "Windows Key", "Keys", "win key keyboard");
             add("⏏", "Eject", "Keys", "eject keyboard");
+
+            // Box Drawing & Blocks
+            add("─", "Horizontal", "Box", "line box");
+            add("│", "Vertical", "Box", "line box");
+            add("┌", "Top Left", "Box", "corner box");
+            add("┐", "Top Right", "Box", "corner box");
+            add("└", "Bottom Left", "Box", "corner box");
+            add("┘", "Bottom Right", "Box", "corner box");
+            add("├", "Tee Right", "Box", "tree box");
+            add("┤", "Tee Left", "Box", "tree box");
+            add("┬", "Tee Down", "Box", "tree box");
+            add("┴", "Tee Up", "Box", "tree box");
+            add("┼", "Cross", "Box", "grid box");
+            add("═", "Double Horiz", "Box", "line box");
+            add("║", "Double Vert", "Box", "line box");
+            add("█", "Full Block", "Box", "progress block");
+            add("▓", "Dark Shade", "Box", "block shade");
+            add("▒", "Medium Shade", "Box", "block shade");
+            add("░", "Light Shade", "Box", "block shade");
 
             return l;
         }
