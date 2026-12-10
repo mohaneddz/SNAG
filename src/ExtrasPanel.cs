@@ -48,6 +48,20 @@ namespace SmartClipboard
         public ExtrasPanel()
         {
             Cursor = Cursors.Hand;
+            ColorEmoji.FlagLoaded += OnFlagLoaded;
+        }
+
+        void OnFlagLoaded()
+        {
+            if (IsDisposed || !IsHandleCreated) return;
+            try { BeginInvoke((MethodInvoker)delegate { if (!IsDisposed && Visible) Invalidate(); }); }
+            catch { }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) ColorEmoji.FlagLoaded -= OnFlagLoaded;
+            base.Dispose(disposing);
         }
 
         public int ItemCount { get { return items.Count; } }

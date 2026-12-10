@@ -2,7 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.IO;
+using System.Net;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace SmartClipboard
 {
@@ -19,7 +22,14 @@ namespace SmartClipboard
         static IDWriteFactory dwriteFactory;
         static readonly Dictionary<int, IDWriteTextFormat> formats = new Dictionary<int, IDWriteTextFormat>();
         static readonly Dictionary<string, Bitmap> cache = new Dictionary<string, Bitmap>();
+        static readonly Dictionary<string, Bitmap> flagCache = new Dictionary<string, Bitmap>();
+        static readonly HashSet<string> flagPending = new HashSet<string>();
+        static readonly object flagLock = new object();
         const int MaxCache = 600;
+
+        public static event Action FlagLoaded;
+
+        static string FlagsDir { get { return Path.Combine(Program.DataDir, "flags"); } }
 
         static void EnsureInit()
         {
@@ -75,10 +85,17 @@ namespace SmartClipboard
             cache.Clear();
         }
 
-        /// <summary>Draws a full-color emoji centered in rect, using cached DirectWrite bitmaps.</summary>
+        /// <summary>Draws a full-color emoji centered in rect, using cached DirectWrite bitmaps (and real flag PNGs for country flags).</summary>
         public static bool Draw(Graphics g, string emoji, Rectangle rect, int fontSizePx, Color fallbackColor)
         {
             if (string.IsNullOrEmpty(emoji) || rect.Width <= 0 || rect.Height <= 0) return false;
+
+            string countryCode;
+            if (TryGetCountryCode(emoji, out countryCode))
+            {
+                if (DrawCountryFlag(g, countryCode, rect)) return true;
+            }
+
             EnsureInit();
             if (!available) return false;
 
@@ -97,6 +114,86 @@ namespace SmartClipboard
             int y = rect.Y + (rect.Height - bmp.Height) / 2;
             g.DrawImageUnscaled(bmp, x, y);
             return true;
+        }
+
+        static bool TryGetCountryCode(string emoji, out string code)
+        {
+            code = null;
+            if (emoji == null || emoji.Length != 4) return false;
+            if (!char.IsHighSurrogate(emoji[0]) || !char.IsLowSurrogate(emoji[1]) ||
+                !char.IsHighSurrogate(emoji[2]) || !char.IsLowSurrogate(emoji[3]))
+                return false;
+            int c1 = char.ConvertToUtf32(emoji[0], emoji[1]);
+            int c2 = char.ConvertToUtf32(emoji[2], emoji[3]);
+            if (c1 < 0x1F1E6 || c1 > 0x1F1FF || c2 < 0x1F1E6 || c2 > 0x1F1FF) return false;
+            code = new string(new[] { (char)('a' + (c1 - 0x1F1E6)), (char)('a' + (c2 - 0x1F1E6)) });
+            return true;
+        }
+
+        static bool DrawCountryFlag(Graphics g, string code, Rectangle rect)
+        {
+            Bitmap bmp = null;
+            bool needLoad = false;
+            lock (flagLock)
+            {
+                if (!flagCache.TryGetValue(code, out bmp))
+                {
+                    if (!flagPending.Contains(code))
+                    {
+                        flagPending.Add(code);
+                        needLoad = true;
+                    }
+                }
+            }
+            if (needLoad)
+            {
+                string c = code;
+                ThreadPool.QueueUserWorkItem(_ => LoadFlagAsync(c));
+            }
+            if (bmp == null) return false;
+
+            int pad = Math.Max(3, Math.Min(rect.Width, rect.Height) / 5);
+            int maxW = Math.Max(14, rect.Width - pad * 2);
+            int maxH = Math.Max(10, rect.Height - pad * 2);
+            double k = Math.Min(maxW / (double)bmp.Width, maxH / (double)bmp.Height);
+            int w = Math.Max(1, (int)Math.Round(bmp.Width * k));
+            int h = Math.Max(1, (int)Math.Round(bmp.Height * k));
+            var dst = new Rectangle(rect.X + (rect.Width - w) / 2, rect.Y + (rect.Height - h) / 2, w, h);
+            Gfx.DrawImage(g, bmp, dst, Theme.S(2), false, null);
+            return true;
+        }
+
+        static void LoadFlagAsync(string code)
+        {
+            Bitmap bmp = null;
+            try
+            {
+                Directory.CreateDirectory(FlagsDir);
+                string file = Path.Combine(FlagsDir, code + ".png");
+                if (!File.Exists(file) || new FileInfo(file).Length == 0)
+                {
+                    ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls12;
+                    using (var wc = new WebClient())
+                    {
+                        wc.Headers[HttpRequestHeader.UserAgent] = "SmartClipboard/1.0";
+                        byte[] bytes = wc.DownloadData("https://flagcdn.com/w80/" + code + ".png");
+                        if (bytes != null && bytes.Length > 0) File.WriteAllBytes(file, bytes);
+                    }
+                }
+                if (File.Exists(file)) bmp = Gfx.LoadBitmap(file);
+            }
+            catch { bmp = null; }
+
+            lock (flagLock)
+            {
+                flagPending.Remove(code);
+                if (bmp != null) flagCache[code] = bmp;
+            }
+            if (bmp != null)
+            {
+                Action cb = FlagLoaded;
+                if (cb != null) cb();
+            }
         }
 
         static Bitmap RenderBitmap(string emoji, int side, int fontSizePx, Color fallbackColor)
