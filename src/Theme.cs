@@ -192,7 +192,8 @@ namespace SmartClipboard
             Search = "\uE721", Settings = "\uE713", Close = "\uE8BB", Pin = "\uE718", Unpin = "\uE77A", Delete = "\uE74D",
             Pause = "\uE769", Play = "\uE768", Paste = "\uE77F", Check = "\uE73E", Clear = "\uE711", OnTop = "\uE8A7",
             Copy = "\uE8C8", Edit = "\uE70F", Tag = "\uE8EC", Add = "\uE710", Sort = "\uE8CB", FolderOpen = "\uE838",
-            Palette = "\uE790", Info = "\uE946", History = "\uE81C", Shield = "\uEA18";
+            Palette = "\uE790", Info = "\uE946", History = "\uE81C", Shield = "\uEA18",
+            Filter = "\uE71C", ChevronDown = "\uE70D", Emoji = "\uE76E", Star = "\uE734", Globe = "\uE774";
 
         public static string For(ClipItem it)
         {
@@ -224,7 +225,7 @@ namespace SmartClipboard
 
     internal static class Fonts
     {
-        public static Font Ui, UiSmall, UiSemi, Title, Mono, Icon, IconSmall, IconLarge;
+        public static Font Ui, UiSmall, UiSemi, Title, Mono, Icon, IconSmall, IconLarge, EmojiFont, SymbolFont;
         static FontScale currentScale = (FontScale)(-1);
 
         public static void Init(FontScale scale = FontScale.Normal)
@@ -243,6 +244,8 @@ namespace SmartClipboard
             Icon = new Font(ic, 11f);
             IconSmall = new Font(ic, 8.5f);
             IconLarge = new Font(ic, 30f);
+            EmojiFont = new Font(Has("Segoe UI Emoji") ? "Segoe UI Emoji" : ui, 16f + delta);
+            SymbolFont = new Font(Has("Segoe UI Symbol") ? "Segoe UI Symbol" : ui, 13.5f + delta);
         }
 
         static bool Has(string name)

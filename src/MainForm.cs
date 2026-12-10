@@ -26,7 +26,8 @@ namespace SmartClipboard
         readonly List<ClipItem> items;
         readonly ClipList list;
         readonly SearchBox search;
-        readonly FilterBar filters;
+        readonly ModeBar modeBar;
+        readonly FilterSelector filters;
         readonly BottomBar bottom;
         readonly GlyphButton btnAdd, btnPause, btnTop, btnSettings, btnClose;
         readonly ToolTip tips = new ToolTip { ShowAlways = true, InitialDelay = 400 };
@@ -78,8 +79,9 @@ namespace SmartClipboard
             MinimumSize = new Size(S(330), S(380));
             Bounds = InitialBounds();
 
+            modeBar = new ModeBar();
             search = new SearchBox();
-            filters = new FilterBar();
+            filters = new FilterSelector();
             list = new ClipList();
             bottom = new BottomBar();
             btnAdd = HeaderButton(Glyphs.Add, "New snippet (Ctrl+N)", CreateSnippet);
@@ -89,6 +91,7 @@ namespace SmartClipboard
             btnClose = HeaderButton(Glyphs.Close, "Hide (Esc / " + settings.HotkeyText + ")", HideWindow);
             preview = new PreviewForm(worker);
 
+            filters.CountProvider = idx => items.Count(it => MatchesFilter(it, idx));
             search.Box.TextChanged += (s, e) => RefreshView();
             filters.Changed += RefreshView;
             list.PasteRequested += PasteItems;
@@ -107,7 +110,7 @@ namespace SmartClipboard
             bottom.ResumeClicked += TogglePause;
             bottom.SortClicked += ToggleSort;
             bottom.LimitClicked += ShowLimitMenu;
-            Controls.AddRange(new Control[] { search, filters, list, bottom });
+            Controls.AddRange(new Control[] { modeBar, search, filters, list, bottom });
 
             // Tray icon
             var menu = new ContextMenuStrip { Font = Fonts.Ui };
@@ -552,11 +555,22 @@ namespace SmartClipboard
             btnTop.SetBounds(btnSettings.Left - bs - S(2), by, bs, bs);
             btnPause.SetBounds(btnTop.Left - bs - S(2), by, bs, bs);
             btnAdd.SetBounds(btnPause.Left - bs - S(2), by, bs, bs);
-            search.SetBounds(m, hh + S(8), w - m * 2, S(36));
-            filters.SetBounds(m, search.Bottom + S(9), w - m * 2, S(28));
+            modeBar.SetBounds(m, hh + S(8), w - m * 2, S(32));
+            int rowY = modeBar.Bottom + S(8);
+            if (filters.Visible)
+            {
+                int fw = Math.Min(S(122), Math.Max(S(96), (w - m * 2) / 3));
+                search.SetBounds(m, rowY, Math.Max(S(100), w - m * 2 - fw - S(6)), S(36));
+                filters.SetBounds(search.Right + S(6), rowY, fw, S(36));
+            }
+            else
+            {
+                search.SetBounds(m, rowY, w - m * 2, S(36));
+            }
             int bh = S(46);
             bottom.SetBounds(0, h - bh, w, bh);
-            list.SetBounds(edge, filters.Bottom + S(8), w - edge * 2, Math.Max(0, bottom.Top - filters.Bottom - S(8)));
+            int contentTop = search.Bottom + S(8);
+            list.SetBounds(edge, contentTop, w - edge * 2, Math.Max(0, bottom.Top - contentTop));
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -1320,7 +1334,8 @@ namespace SmartClipboard
                     if (ctrl) { search.Box.Focus(); search.Box.SelectAll(); return true; }
                     break;
                 case Keys.Tab:
-                    filters.Cycle(shift ? -1 : 1);
+                    if (ctrl) modeBar.Cycle(shift ? -1 : 1);
+                    else if (filters.Visible) filters.Cycle(shift ? -1 : 1);
                     return true;
                 case Keys.Oemcomma:
                     if (ctrl) { OpenSettings(); return true; }

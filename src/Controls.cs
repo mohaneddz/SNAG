@@ -47,12 +47,13 @@ namespace SmartClipboard
     {
         public readonly TextBox Box = new TextBox();
         readonly GlyphButton clear = new GlyphButton(Glyphs.Clear);
+        string placeholder = "Search clipboard, apps, or labels…";
 
         public SearchBox()
         {
             Box.BorderStyle = BorderStyle.None;
             Box.Font = Fonts.Ui;
-            Box.HandleCreated += (s, e) => Native.SendMessage(Box.Handle, Native.EM_SETCUEBANNER, (IntPtr)1, "Search clipboard, apps, or labels…");
+            Box.HandleCreated += (s, e) => ApplyPlaceholder();
             Box.TextChanged += (s, e) => { clear.Visible = Box.TextLength > 0; };
             Box.GotFocus += (s, e) => Invalidate();
             Box.LostFocus += (s, e) => Invalidate();
@@ -63,6 +64,18 @@ namespace SmartClipboard
             Controls.Add(clear);
             Height = S(36);
             ApplyTheme();
+        }
+
+        public void SetPlaceholder(string text)
+        {
+            placeholder = text ?? "";
+            ApplyPlaceholder();
+        }
+
+        void ApplyPlaceholder()
+        {
+            if (Box.IsHandleCreated)
+                Native.SendMessage(Box.Handle, Native.EM_SETCUEBANNER, (IntPtr)1, placeholder);
         }
 
         public void ApplyTheme()
@@ -101,54 +114,53 @@ namespace SmartClipboard
         }
     }
 
-    /// <summary>Row of filter chips: All, Text, Code, Images, Files, Links, Pinned.</summary>
-    internal class FilterBar : FlatControl
+    internal enum AppMode { Clipboard, Emoji, Kaomoji, Symbols, Gifs, Fancy }
+
+    /// <summary>Compact segmented mode switcher for Clipboard, Emoji, Kaomoji, Symbols, GIFs, and Fancy Text.</summary>
+    internal class ModeBar : FlatControl
     {
-        public static readonly string[] Labels = { "All", "Text", "Code", "Images", "Files", "Links", "Pinned" };
-        public int Selected;
+        public static readonly string[] Labels = { "Clips", "Emoji", "Kaomoji", "Symbols", "GIFs", "Fancy" };
+        public AppMode Selected = AppMode.Clipboard;
         public event Action Changed;
-        readonly List<Rectangle> chips = new List<Rectangle>();
+        readonly List<Rectangle> tabs = new List<Rectangle>();
         int hover = -1;
 
-        public FilterBar() { Height = S(28); Cursor = Cursors.Hand; }
+        public ModeBar() { Height = S(32); Cursor = Cursors.Hand; }
 
-        public void Cycle(int dir)
+        public void Select(AppMode mode)
         {
-            Selected = (Selected + dir + Labels.Length) % Labels.Length;
+            if (Selected == mode) return;
+            Selected = mode;
             Invalidate();
             if (Changed != null) Changed();
         }
 
-        void Measure(Graphics g)
+        public void Cycle(int dir)
         {
-            chips.Clear();
-            int x = 0;
-            int pad = S(16);
-            int gap = S(5);
-            int total = 0;
-            var widths = new int[Labels.Length];
-            for (int i = 0; i < Labels.Length; i++)
+            int count = Labels.Length;
+            int next = ((int)Selected + dir + count) % count;
+            Select((AppMode)next);
+        }
+
+        void Measure()
+        {
+            tabs.Clear();
+            int pad = S(3);
+            int innerW = Math.Max(0, Width - pad * 2);
+            int innerH = Math.Max(0, Height - pad * 2);
+            int n = Labels.Length;
+            for (int i = 0; i < n; i++)
             {
-                widths[i] = TextRenderer.MeasureText(g, Labels[i], Fonts.UiSmall, Size.Empty, TextFormatFlags.NoPadding).Width + pad;
-                total += widths[i] + (i > 0 ? gap : 0);
-            }
-            if (total > Width && Width > 0)
-            {
-                pad = Math.Max(S(10), pad - (total - Width) / Labels.Length);
-                gap = S(3);
-            }
-            for (int i = 0; i < Labels.Length; i++)
-            {
-                int w = TextRenderer.MeasureText(g, Labels[i], Fonts.UiSmall, Size.Empty, TextFormatFlags.NoPadding).Width + pad;
-                chips.Add(new Rectangle(x, 0, w, Height));
-                x += w + gap;
+                int x1 = pad + (innerW * i) / n;
+                int x2 = pad + (innerW * (i + 1)) / n;
+                tabs.Add(new Rectangle(x1, pad, Math.Max(1, x2 - x1), innerH));
             }
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            int h = chips.FindIndex(r => r.Contains(e.Location));
+            int h = tabs.FindIndex(r => r.Contains(e.Location));
             if (h != hover) { hover = h; Invalidate(); }
         }
 
@@ -157,13 +169,9 @@ namespace SmartClipboard
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
-            int h = chips.FindIndex(r => r.Contains(e.Location));
-            if (h >= 0 && h != Selected)
-            {
-                Selected = h;
-                Invalidate();
-                if (Changed != null) Changed();
-            }
+            if (e.Button != MouseButtons.Left) return;
+            int h = tabs.FindIndex(r => r.Contains(e.Location));
+            if (h >= 0) Select((AppMode)h);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -171,17 +179,141 @@ namespace SmartClipboard
             Theme t = Theme.Current;
             Graphics g = e.Graphics;
             g.Clear(Parent != null ? Parent.BackColor : t.Bg);
-            Measure(g);
-            for (int i = 0; i < chips.Count; i++)
+            Measure();
+            var outer = new Rectangle(0, 0, Width, Height);
+            Gfx.FillRound(g, t.Input, outer, t.SmallRadius);
+            Gfx.DrawRound(g, t.Border, outer, t.SmallRadius, 1f);
+            for (int i = 0; i < tabs.Count; i++)
             {
-                Rectangle r = chips[i];
-                bool sel = i == Selected;
-                int rad = t.SmallRadius == S(2) ? S(3) : r.Height / 2;
-                Color fill = sel ? t.Accent : i == hover ? t.SurfaceHover : t.Surface;
-                Gfx.FillRound(g, fill, r, rad);
-                if (!sel) Gfx.DrawRound(g, t.Border, r, rad, 1f);
-                TextRenderer.DrawText(g, Labels[i], Fonts.UiSmall, r, sel ? t.AccentText : t.Text, Gfx.Center);
+                Rectangle r = tabs[i];
+                bool sel = i == (int)Selected;
+                int rad = Math.Max(S(2), t.SmallRadius - S(2));
+                if (sel) Gfx.FillRound(g, t.Accent, r, rad);
+                else if (i == hover) Gfx.FillRound(g, t.SurfaceHover, r, rad);
+                TextRenderer.DrawText(g, Labels[i], sel ? Fonts.UiSmall : Fonts.UiSmall, r, sel ? t.AccentText : (i == hover ? t.Text : t.SubText), Gfx.Center);
             }
+        }
+    }
+
+    /// <summary>Dropdown selector control replacing filter pills (works for clipboard filters and extra categories).</summary>
+    internal class FilterSelector : FlatControl
+    {
+        public static readonly string[] ClipLabels = { "All", "Text", "Code", "Images", "Files", "Links", "Pinned" };
+        public static readonly string[] ClipGlyphs = { Glyphs.Filter, Glyphs.Text, Glyphs.Code, Glyphs.Image, Glyphs.Folder, Glyphs.Link, Glyphs.Pin };
+
+        string[] labels = ClipLabels;
+        string[] glyphs = ClipGlyphs;
+        public int Selected;
+        public Func<int, int> CountProvider;
+        public event Action Changed;
+        bool hover, menuOpen;
+
+        public FilterSelector()
+        {
+            Height = S(36);
+            Width = S(112);
+            Cursor = Cursors.Hand;
+        }
+
+        public string CurrentLabel
+        {
+            get { return (Selected >= 0 && Selected < labels.Length) ? labels[Selected] : ""; }
+        }
+
+        public void SetOptions(string[] newLabels, string[] newGlyphs, int selectedIndex)
+        {
+            labels = newLabels != null && newLabels.Length > 0 ? newLabels : ClipLabels;
+            glyphs = newGlyphs;
+            Selected = Math.Max(0, Math.Min(labels.Length - 1, selectedIndex));
+            Invalidate();
+        }
+
+        public void Cycle(int dir)
+        {
+            if (labels.Length == 0) return;
+            Selected = (Selected + dir + labels.Length) % labels.Length;
+            Invalidate();
+            if (Changed != null) Changed();
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button == MouseButtons.Right)
+            {
+                if (Selected != 0)
+                {
+                    Selected = 0;
+                    Invalidate();
+                    if (Changed != null) Changed();
+                }
+                return;
+            }
+            if (e.Button == MouseButtons.Left) ShowDropdown();
+        }
+
+        public void ShowDropdown()
+        {
+            if (labels.Length == 0) return;
+            var m = new ContextMenuStrip { Font = Fonts.Ui, ShowCheckMargin = true, ShowImageMargin = false };
+            for (int i = 0; i < labels.Length; i++)
+            {
+                int idx = i;
+                string text = labels[i];
+                if (CountProvider != null)
+                {
+                    int c = CountProvider(idx);
+                    if (c >= 0) text = text + "  (" + c + ")";
+                }
+                var mi = new ToolStripMenuItem(text) { Checked = idx == Selected };
+                mi.Click += (s, ev) =>
+                {
+                    if (Selected != idx)
+                    {
+                        Selected = idx;
+                        Invalidate();
+                        if (Changed != null) Changed();
+                    }
+                };
+                m.Items.Add(mi);
+            }
+            menuOpen = true;
+            Invalidate();
+            m.Closed += (s, ev) =>
+            {
+                menuOpen = false;
+                Invalidate();
+                BeginInvoke((MethodInvoker)(() => m.Dispose()));
+            };
+            Point pt = PointToScreen(new Point(0, Height + S(3)));
+            m.Show(pt);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Theme t = Theme.Current;
+            Graphics g = e.Graphics;
+            g.Clear(Parent != null ? Parent.BackColor : t.Bg);
+            var r = new Rectangle(0, 0, Width, Height);
+            bool active = Selected > 0;
+            Color fill = menuOpen ? t.SurfaceHover : active ? t.SurfaceSel : (hover ? t.SurfaceHover : t.Input);
+            Color border = (menuOpen || active || hover) ? t.Accent : t.Border;
+            Gfx.FillRound(g, fill, r, t.SmallRadius);
+            Gfx.DrawRound(g, border, r, t.SmallRadius, (menuOpen || active) ? 1.5f : 1f);
+
+            string glyph = (glyphs != null && Selected >= 0 && Selected < glyphs.Length) ? glyphs[Selected] : Glyphs.Filter;
+            int gx = S(8), gw = S(18);
+            Gfx.Glyph(g, glyph, Fonts.IconSmall, active ? t.Accent : t.SubText, new Rectangle(gx, 0, gw, Height));
+
+            int cw = S(18);
+            Gfx.Glyph(g, Glyphs.ChevronDown, Fonts.IconSmall, active ? t.Accent : t.SubText, new Rectangle(Width - cw - S(5), 0, cw, Height));
+
+            int tx = gx + gw + S(3);
+            var tr = new Rectangle(tx, 0, Math.Max(0, Width - tx - cw - S(6)), Height);
+            TextRenderer.DrawText(g, CurrentLabel, active ? Fonts.UiSemi : Fonts.UiSmall, tr, t.Text, Gfx.Line);
         }
     }
 
