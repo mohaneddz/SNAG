@@ -35,6 +35,7 @@ namespace SmartClipboard
         public bool ShowMetadata = true;
 
         // Global shortcut that opens the window
+        public bool ReplaceWinV = false;
         public bool HotkeyCtrl = false, HotkeyAlt = true, HotkeyShift = false, HotkeyWin = true;
         public string HotkeyKey = "V";
 
@@ -113,6 +114,7 @@ namespace SmartClipboard
         {
             get
             {
+                if (ReplaceWinV) return "Win+V";
                 var parts = new List<string>();
                 if (HotkeyWin) parts.Add("Win");
                 if (HotkeyCtrl) parts.Add("Ctrl");
@@ -211,6 +213,34 @@ namespace SmartClipboard
                 else sb.Append(s[i]);
             }
             return sb.ToString();
+        }
+
+        // ---- Windows Built-in Clipboard History (HKCU\Software\Microsoft\Clipboard) ----
+        const string WinClipKey = @"Software\Microsoft\Clipboard";
+
+        public static bool WindowsClipboardHistoryEnabled
+        {
+            get
+            {
+                try
+                {
+                    using (var k = Registry.CurrentUser.OpenSubKey(WinClipKey))
+                    {
+                        object v = k == null ? null : k.GetValue("EnableClipboardHistory");
+                        return v is int && (int)v != 0;
+                    }
+                }
+                catch { return false; }
+            }
+            set
+            {
+                try
+                {
+                    using (var k = Registry.CurrentUser.CreateSubKey(WinClipKey))
+                        k.SetValue("EnableClipboardHistory", value ? 1 : 0, RegistryValueKind.DWord);
+                }
+                catch { }
+            }
         }
 
         // ---- Start with Windows (HKCU Run key) ----

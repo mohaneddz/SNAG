@@ -50,6 +50,7 @@ namespace SmartClipboard
         bool iconHover;
         readonly uint myPid = (uint)Process.GetCurrentProcess().Id;
         readonly Native.WinEventProc winEventProc;
+        readonly WinVHook winVHook = new WinVHook();
         IntPtr winEventHook, lastExternal;
         ClipItem pendingHover;
         Rectangle pendingHoverRect;
@@ -220,6 +221,7 @@ namespace SmartClipboard
 
         protected override void OnHandleDestroyed(EventArgs e)
         {
+            winVHook.Uninstall();
             Native.RemoveClipboardFormatListener(Handle);
             Native.UnregisterHotKey(Handle, HotkeyId);
             base.OnHandleDestroyed(e);
@@ -267,6 +269,7 @@ namespace SmartClipboard
                     break;
             }
             if (m.Msg == Program.ShowMessage) { ShowWindow(true); return; }
+            if (m.Msg == Program.WinVMessage) { OnHotkey(); return; }
             base.WndProc(ref m);
         }
 
@@ -452,6 +455,7 @@ namespace SmartClipboard
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
+            winVHook.Dispose();
             SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
             if (winEventHook != IntPtr.Zero) Native.UnhookWinEvent(winEventHook);
             tray.Visible = false;
@@ -601,6 +605,10 @@ namespace SmartClipboard
         bool RegisterHotkey()
         {
             Native.UnregisterHotKey(Handle, HotkeyId);
+            if (settings.ReplaceWinV)
+                return winVHook.Install(Handle, Program.WinVMessage);
+
+            winVHook.Uninstall();
             Keys key;
             if (!Enum.TryParse(settings.HotkeyKey, out key)) key = Keys.V;
             uint mods = settings.HotkeyModifiers;

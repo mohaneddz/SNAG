@@ -503,9 +503,43 @@ namespace SmartClipboard
 
         void BuildSystemPrivacy()
         {
-            PageHeader("System & Privacy", "Set your global shortcut, protect private content, and configure background behavior.");
+            PageHeader("System & Privacy", "Replace Windows Win+V, set your shortcut, and configure privacy & startup.");
 
-            GroupHeader("Global Shortcut");
+            GroupHeader("Windows Clipboard (Win+V)");
+            var cWinV = AddCard();
+            if (s.ReplaceWinV)
+            {
+                var revertBtn = new ThemedButton("Revert to Windows Win+V", ButtonKind.Danger);
+                revertBtn.Click += (o, e) =>
+                {
+                    s.ReplaceWinV = false;
+                    AppSettings.WindowsClipboardHistoryEnabled = true;
+                    Changed(false);
+                    SelectTab(3);
+                };
+                cWinV.AddControl(
+                    "Smart Clipboard is replacing Windows Win+V",
+                    "Win+V opens Smart Clipboard directly. Click Revert to restore Windows' built-in clipboard instantly.",
+                    revertBtn);
+            }
+            else
+            {
+                var replaceBtn = new ThemedButton("Replace Windows Win+V", ButtonKind.Primary);
+                replaceBtn.Click += (o, e) =>
+                {
+                    s.ReplaceWinV = true;
+                    AppSettings.WindowsClipboardHistoryEnabled = false;
+                    AppSettings.StartWithWindows = true;
+                    Changed(false);
+                    SelectTab(3);
+                };
+                cWinV.AddControl(
+                    "Use Smart Clipboard as your official Win+V",
+                    "Intercepts Win+V globally, pauses Windows' built-in clipboard history, and enables Start with Windows.",
+                    replaceBtn);
+            }
+
+            GroupHeader("Fallback Shortcut");
             var c1 = AddCard();
             var hk = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
             hk.Controls.Add(ModChip("Win", s.HotkeyWin, v => s.HotkeyWin = v));
@@ -728,6 +762,15 @@ namespace SmartClipboard
         void UpdateHotkeyStatus(bool ok)
         {
             if (hotkeyStatus == null) return;
+            if (s.ReplaceWinV)
+            {
+                hotkeyStatus.Text = ok
+                    ? "Win+V replacement is active. The fallback shortcut above is only used if you revert."
+                    : "Could not install the Win+V keyboard hook. Try restarting Smart Clipboard.";
+                hotkeyStatus.ForeColor = ok ? Theme.Current.Accent : Theme.Current.Danger;
+                hotkeyStatus.Tag = ok ? "accent" : "danger";
+                return;
+            }
             hotkeyStatus.Text = ok ? "Active: press " + s.HotkeyText + " anywhere to show or hide Smart Clipboard."
                                    : s.HotkeyText + " is unavailable (used by another app, or needs a modifier). Try another.";
             hotkeyStatus.ForeColor = ok ? Theme.Current.SubText : Theme.Current.Danger;

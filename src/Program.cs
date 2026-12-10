@@ -13,6 +13,9 @@ namespace SmartClipboard
         /// <summary>Broadcast by a second launch to make the running instance show itself.</summary>
         public static readonly int ShowMessage = Native.RegisterWindowMessage("SmartClipboard.ShowWindow");
 
+        /// <summary>Posted by WinVHook when Win+V is intercepted.</summary>
+        public static readonly int WinVMessage = Native.RegisterWindowMessage("SmartClipboard.WinVTrigger");
+
         [STAThread]
         static void Main(string[] args)
         {
