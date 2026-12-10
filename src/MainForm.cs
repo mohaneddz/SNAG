@@ -32,7 +32,7 @@ namespace SmartClipboard
         readonly FilterSelector filters;
         readonly BottomBar bottom;
         readonly int[] modeFilters = new int[6];
-        readonly GlyphButton btnAdd, btnPause, btnTop, btnSettings, btnClose;
+        readonly GlyphButton btnAdd, btnTop, btnSettings, btnClose;
         readonly ToolTip tips = new ToolTip { ShowAlways = true, InitialDelay = 400 };
         readonly Worker worker = new Worker();
         readonly PreviewForm preview;
@@ -46,7 +46,8 @@ namespace SmartClipboard
         readonly Timer clockTimer = new Timer { Interval = 30000 };
         readonly Queue<DataObject> pasteQueue = new Queue<DataObject>();
         readonly Icon appIcon;
-        readonly Bitmap headerIcon;
+        readonly Bitmap headerIcon, headerIconGray;
+        bool iconHover;
         readonly uint myPid = (uint)Process.GetCurrentProcess().Id;
         readonly Native.WinEventProc winEventProc;
         IntPtr winEventHook, lastExternal;
@@ -72,6 +73,7 @@ namespace SmartClipboard
             items = HistoryStore.Load();
             appIcon = LoadAppIcon(32);
             headerIcon = AppIconBitmap(S(20));
+            headerIconGray = MakeGrayscale(headerIcon);
 
             Text = "Smart Clipboard";
             Icon = appIcon;
@@ -92,7 +94,6 @@ namespace SmartClipboard
             gifPanel = new GifPanel(settings) { Visible = false };
             bottom = new BottomBar();
             btnAdd = HeaderButton(Glyphs.Add, "New snippet (Ctrl+N)", OnAddClicked);
-            btnPause = HeaderButton(Glyphs.Pause, "Pause capture", TogglePause);
             btnTop = HeaderButton(Glyphs.Pin, "Keep on top", () => { settings.TopMost = !settings.TopMost; settings.Save(); ApplySettings(); });
             btnSettings = HeaderButton(Glyphs.Settings, "Settings (Ctrl+,)", OpenSettings);
             btnClose = HeaderButton(Glyphs.Close, "Hide (Esc / " + settings.HotkeyText + ")", HideWindow);
@@ -283,8 +284,42 @@ namespace SmartClipboard
             if (r) return Native.HTRIGHT;
             if (t) return Native.HTTOP;
             if (b) return Native.HTBOTTOM;
-            if (p.Y < HeaderHeight) return Native.HTCAPTION;
+            if (p.Y < HeaderHeight) return IconHitRect.Contains(p) ? Native.HTCLIENT : Native.HTCAPTION;
             return Native.HTCLIENT;
+        }
+
+        Rectangle IconHitRect { get { int bs = S(28); return new Rectangle(S(10), (HeaderHeight - bs) / 2, bs, bs); } }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            bool hov = IconHitRect.Contains(e.Location);
+            if (hov != iconHover)
+            {
+                iconHover = hov;
+                Cursor = hov ? Cursors.Hand : Cursors.Default;
+                tips.SetToolTip(this, hov ? (settings.Paused ? "Capture paused — click to resume" : "Click to pause capture") : null);
+                Invalidate(IconHitRect);
+            }
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (iconHover)
+            {
+                iconHover = false;
+                Cursor = Cursors.Default;
+                tips.SetToolTip(this, null);
+                Invalidate(IconHitRect);
+            }
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button == MouseButtons.Left && IconHitRect.Contains(e.Location))
+                TogglePause();
         }
 
         bool WantsActivation()
@@ -483,6 +518,26 @@ namespace SmartClipboard
             catch { return SystemIcons.Application.ToBitmap(); }
         }
 
+        static Bitmap MakeGrayscale(Bitmap src)
+        {
+            var dst = new Bitmap(src.Width, src.Height, PixelFormat.Format32bppPArgb);
+            using (var g = Graphics.FromImage(dst))
+            using (var ia = new ImageAttributes())
+            {
+                var cm = new ColorMatrix(new[]
+                {
+                    new[] { 0.30f, 0.30f, 0.30f, 0f, 0f },
+                    new[] { 0.59f, 0.59f, 0.59f, 0f, 0f },
+                    new[] { 0.11f, 0.11f, 0.11f, 0f, 0f },
+                    new[] { 0f,    0f,    0f,    0.45f, 0f },
+                    new[] { 0f,    0f,    0f,    0f, 1f }
+                });
+                ia.SetColorMatrix(cm);
+                g.DrawImage(src, new Rectangle(0, 0, src.Width, src.Height), 0, 0, src.Width, src.Height, GraphicsUnit.Pixel, ia);
+            }
+            return dst;
+        }
+
         static Icon LoadAppIcon(int size)
         {
             using (Stream s = typeof(MainForm).Assembly.GetManifestResourceStream("SmartClipboard.app.ico"))
@@ -520,7 +575,7 @@ namespace SmartClipboard
             if (Math.Abs(Opacity - op) > 0.001) Opacity = op;
             list.ClickToPaste = settings.ClickToPaste;
             list.Density = settings.Density;
-            foreach (var b in new[] { btnAdd, btnPause, btnTop, btnSettings, btnClose }) b.BgOverride = Theme.Current.HeaderBg;
+            foreach (var b in new[] { btnAdd, btnTop, btnSettings, btnClose }) b.BgOverride = Theme.Current.HeaderBg;
             search.ApplyTheme();
             bottom.Hotkey = settings.HotkeyText;
             bottom.SortBy = settings.SortBy;
@@ -557,9 +612,7 @@ namespace SmartClipboard
         void UpdateChrome()
         {
             btnTop.Toggled = settings.TopMost;
-            btnPause.Glyph = settings.Paused ? Glyphs.Play : Glyphs.Pause;
-            btnPause.Toggled = settings.Paused;
-            tips.SetToolTip(btnPause, settings.Paused ? "Resume capture" : "Pause capture");
+            if (iconHover) tips.SetToolTip(this, settings.Paused ? "Capture paused — click to resume" : "Click to pause capture");
             trayPause.Checked = settings.Paused;
             bottom.Paused = settings.Paused;
             bottom.Invalidate();
@@ -607,8 +660,7 @@ namespace SmartClipboard
             btnClose.SetBounds(w - S(10) - bs, by, bs, bs);
             btnSettings.SetBounds(btnClose.Left - bs - S(2), by, bs, bs);
             btnTop.SetBounds(btnSettings.Left - bs - S(2), by, bs, bs);
-            btnPause.SetBounds(btnTop.Left - bs - S(2), by, bs, bs);
-            btnAdd.SetBounds(btnPause.Left - bs - S(2), by, bs, bs);
+            btnAdd.SetBounds(btnTop.Left - bs - S(2), by, bs, bs);
             modeBar.SetBounds(m, hh + S(8), w - m * 2, S(32));
             int rowY = modeBar.Bottom + S(8);
             bool showFilter = modeBar.Selected != AppMode.Fancy;
@@ -640,20 +692,12 @@ namespace SmartClipboard
             using (var hb = new SolidBrush(t.HeaderBg)) g.FillRectangle(hb, 0, 0, Width, hh);
             using (var hp = new Pen(t.Border)) g.DrawLine(hp, 0, hh - 1, Width, hh - 1);
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            g.DrawImage(headerIcon, new Rectangle(S(14), (hh - ic) / 2, ic, ic));
+            if (iconHover) Gfx.FillRound(g, t.SurfaceHover, IconHitRect, t.SmallRadius);
+            g.DrawImage(settings.Paused ? headerIconGray : headerIcon, new Rectangle(S(14), (hh - ic) / 2, ic, ic));
             int tx = S(14) + ic + S(9);
             string title = "Smart Clipboard";
-            Size tsz = TextRenderer.MeasureText(g, title, Fonts.Title, Size.Empty, TextFormatFlags.NoPadding);
-            int maxTitleW = Math.Max(0, btnAdd.Left - tx - S(16));
-            TextRenderer.DrawText(g, title, Fonts.Title, new Rectangle(tx, 0, maxTitleW, hh), t.Text, Gfx.Line);
-            if (maxTitleW > tsz.Width + S(12))
-            {
-                int dot = S(7);
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                using (var db = new SolidBrush(settings.Paused ? t.Danger : t.Success))
-                    g.FillEllipse(db, tx + tsz.Width + S(7), (hh - dot) / 2, dot, dot);
-                g.SmoothingMode = SmoothingMode.None;
-            }
+            int maxTitleW = Math.Max(0, btnAdd.Left - tx - S(12));
+            TextRenderer.DrawText(g, title, Fonts.Title, new Rectangle(tx, 0, maxTitleW, hh), settings.Paused ? t.SubText : t.Text, Gfx.Line);
         }
 
         // ---------- history ----------
