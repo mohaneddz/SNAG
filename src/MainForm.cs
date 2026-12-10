@@ -572,7 +572,8 @@ namespace SmartClipboard
             btnAdd.SetBounds(btnPause.Left - bs - S(2), by, bs, bs);
             modeBar.SetBounds(m, hh + S(8), w - m * 2, S(32));
             int rowY = modeBar.Bottom + S(8);
-            if (filters.Visible)
+            bool showFilter = modeBar.Selected != AppMode.Fancy;
+            if (showFilter)
             {
                 int fw = Math.Min(S(122), Math.Max(S(96), (w - m * 2) / 3));
                 search.SetBounds(m, rowY, Math.Max(S(100), w - m * 2 - fw - S(6)), S(36));
