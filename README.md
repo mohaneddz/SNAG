@@ -1,19 +1,15 @@
-<div align="center">
-
-<img src="assets/snag-logo.svg" alt="SNAG Logo" width="110">
+![SNAG](screenshots/cover.png)
 
 # SNAG
 
-**A fast, local-first Windows clipboard manager & creative picker that stays open while you paste — and can officially replace `Win+V`.**
+A fast, local-first Windows clipboard manager and creative picker that stays open while you paste — and can officially replace Windows `Win+V`. Built with zero external dependencies into a single standalone `.exe`.
 
-![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)
-![.NET Framework 4.8](https://img.shields.io/badge/.NET%20Framework-4.8-512BD4)
-![No dependencies](https://img.shields.io/badge/dependencies-none-success)
-![License: MIT](https://img.shields.io/badge/license-MIT-green)
+## Screenshots
 
-</div>
-
----
+| | |
+| --- | --- |
+| ![Clipboard History](screenshots/clips.png)<br>Clipboard history with smart type detection, labels, pins, multi-select, and dropdown filters. | ![Full-Color Emojis](screenshots/emojis.png)<br>All 1,923 Unicode 16.0 emojis & 270 flags in full Direct2D color with monochrome category tabs. |
+| ![Kaomoji & Symbols](screenshots/kaomoji.png)<br>Searchable kaomojis, decor, symbols, and 22 live Fancy Text styles with favorites & custom items. | ![Fluent Settings](screenshots/settings.png)<br>Custom-themed Windows 11 Settings with 6 organized pages, live accent theming, and one-click `Win+V` replacement. |
 
 ## Features
 
@@ -24,7 +20,7 @@
 - **Kaomojis, Decor, Symbols & 22 Fancy Text Styles**: Searchable catalogs with monochrome category tabs, section separators, persistent **Favorites** (middle-click or right-click), and **Custom user items** (`+` / `Ctrl+N`).
 - **GIFs Picker**: Animated GIF grid with an offline local GIF library plus optional online search via **KLIPY** or **GIPHY**.
 - **Instagram-Style Hold-to-Zoom**: Hold left-click on any clipboard item, emoji, kaomoji, symbol, fancy style, or GIF to preview it enlarged outside the window; glide to preview neighbors, release to close without pasting.
-- **Fully Custom-Themed Fluent UI**: 6 built-in themes (`System`, `Dark`, `Light`, `Midnight`, `Nord`, `Dracula`, `Warm Paper`), dynamic accent-colored vector SNAG logo (in header, settings, and tray icon), custom thin scrollbars, pill toggle switches, and unified accent palette.
+- **Fully Custom-Themed Fluent UI**: Built-in palettes (`System`, `Dark`, `Light`, `Midnight`, `Nord`, `Dracula`, `Warm Paper`), dynamic accent-colored vector SNAG logo (header, settings, and tray icon), custom thin scrollbars, pill toggle switches, and unified accent palette.
 - **Privacy & Silent Background Mode**: Option to hide the system tray icon, click the app icon to pause/resume capture, skip password managers, ignore apps, and keep all data local on your PC.
 
 ## Build & Run
@@ -41,7 +37,7 @@ powershell -ExecutionPolicy Bypass -File .\dev.ps1
 
 ## Credits & Attribution
 
-SNAG was originally based on [YahiaKerroum/smartclipboard](https://github.com/YahiaKerroum/smartclipboard) (MIT License) and heavily extended with `Win+V` replacement, full-color Unicode 16.0 emoji & flags pickers, kaomojis, symbols, fancy text, GIFs, hold-to-zoom previews, favorites/custom items, and a custom-themed Fluent UI.
+SNAG was originally based on [YahiaKerroum/smartclipboard](https://github.com/YahiaKerroum/smartclipboard) (MIT License) and extended with `Win+V` replacement, full-color Unicode 16.0 emoji & flags pickers, kaomojis, symbols, fancy text, GIFs, hold-to-zoom previews, favorites/custom items, and a custom-themed Fluent UI.
 
 ## License
 

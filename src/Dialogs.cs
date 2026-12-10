@@ -390,7 +390,7 @@ namespace SmartClipboard
 
         void BuildAppearance()
         {
-            PageHeader("Appearance", "Customize the color palette, density, and visual details of Smart Clipboard.");
+            PageHeader("Appearance", "Customize the color palette, density, and visual details of SNAG.");
 
             GroupHeader("Theme & Colors");
             var c1 = AddCard();
@@ -401,8 +401,8 @@ namespace SmartClipboard
             accentPicker = new AccentPicker(s, () => Changed(true));
             c1.AddControl("Accent color", "Highlight color for active tabs, sliders, switches, and buttons", accentPicker);
 
-            var opRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
-            var slider = new ThemedSlider(60, 100, s.Opacity, 178);
+            var opRow = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0), Padding = new Padding(0) };
+            var slider = new ThemedSlider(60, 100, s.Opacity, 178) { Margin = new Padding(0) };
             opacityLabel = new Label { Text = slider.Value + "%", AutoSize = true, Tag = "sub", Margin = new Padding(S(8), S(6), 0, 0) };
             slider.ValueChanged += v => { s.Opacity = v; if (opacityLabel != null) opacityLabel.Text = v + "%"; Changed(false); };
             opRow.Controls.Add(slider);
@@ -722,7 +722,7 @@ namespace SmartClipboard
 
         void GroupHeader(string title)
         {
-            var l = new Label { Text = title, AutoSize = true, Font = Fonts.UiSemi, Tag = "groupheader", Height = S(20) };
+            var l = new Label { Text = title, AutoSize = true, UseMnemonic = false, Font = Fonts.UiSemi, Tag = "groupheader", Height = S(20) };
             pageStack.Controls.Add(l);
         }
 
@@ -850,8 +850,8 @@ namespace SmartClipboard
             {
                 var r = new RowDef
                 {
-                    Title = new Label { Text = title, AutoSize = true, Tag = "rowtitle" },
-                    Sub = string.IsNullOrEmpty(subtitle) ? null : new Label { Text = subtitle, AutoSize = true, Tag = "sub" },
+                    Title = new Label { Text = title, AutoSize = true, UseMnemonic = false, Tag = "rowtitle" },
+                    Sub = string.IsNullOrEmpty(subtitle) ? null : new Label { Text = subtitle, AutoSize = true, UseMnemonic = false, Tag = "sub" },
                     Right = right
                 };
                 Controls.Add(r.Title);
