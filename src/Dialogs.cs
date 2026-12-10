@@ -15,7 +15,7 @@ namespace SmartClipboard
         readonly AppSettings s;
         readonly List<ClipItem> items;
         readonly Func<bool> apply;          // applies settings, returns whether the hotkey registered
-        readonly Action clearHistory, exportHistory;
+        readonly Action clearHistory, exportHistory, exitApp;
         readonly Panel sidebar, content, footer;
         readonly TableLayoutPanel table;
         readonly List<NavButton> navButtons = new List<NavButton>();
@@ -37,13 +37,14 @@ namespace SmartClipboard
             return keys.ToArray();
         }
 
-        public SettingsForm(AppSettings settings, List<ClipItem> items, Func<bool> apply, Action clearHistory, Action exportHistory, Icon icon)
+        public SettingsForm(AppSettings settings, List<ClipItem> items, Func<bool> apply, Action clearHistory, Action exportHistory, Action exitApp, Icon icon)
         {
             s = settings;
             this.items = items;
             this.apply = apply;
             this.clearHistory = clearHistory;
             this.exportHistory = exportHistory;
+            this.exitApp = exitApp;
 
             Text = "Smart Clipboard settings";
             Icon = icon;
@@ -80,6 +81,11 @@ namespace SmartClipboard
             var done = MakeButton("Done", true);
             done.Click += (o, e) => Close();
             footerFlow.Controls.Add(done);
+            var exitBtn = MakeButton("Exit app", false);
+            exitBtn.Tag = "dangerbtn";
+            exitBtn.Dock = DockStyle.Left;
+            exitBtn.Click += (o, e) => { Close(); if (exitApp != null) exitApp(); };
+            footer.Controls.Add(exitBtn);
             footer.Controls.Add(footerFlow);
 
             Controls.Add(content);
@@ -258,6 +264,7 @@ namespace SmartClipboard
             var startup = new CheckBox { Text = "Start Smart Clipboard with Windows", Checked = AppSettings.StartWithWindows, AutoSize = true, Margin = new Padding(0, S(6), 0, S(4)) };
             startup.CheckedChanged += (o, e) => { AppSettings.StartWithWindows = startup.Checked; };
             Span(startup);
+            Check("Hide system tray icon (keep running in background — use shortcut to open)", s.HideTrayIcon, v => s.HideTrayIcon = v, false);
         }
 
         void BuildData()

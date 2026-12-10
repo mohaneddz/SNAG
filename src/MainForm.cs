@@ -119,7 +119,7 @@ namespace SmartClipboard
             AddMenu(menu.Items, "Clear history", null, ConfirmClearHistory);
             menu.Items.Add(new ToolStripSeparator());
             AddMenu(menu.Items, "Exit", null, ExitApp);
-            tray = new NotifyIcon { Icon = LoadAppIcon(SystemInformation.SmallIconSize.Width), Text = "Smart Clipboard", ContextMenuStrip = menu, Visible = true };
+            tray = new NotifyIcon { Icon = LoadAppIcon(SystemInformation.SmallIconSize.Width), Text = "Smart Clipboard", ContextMenuStrip = menu, Visible = !settings.HideTrayIcon };
             tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) ToggleVisible(); };
 
             hoverTimer.Tick += (s, e) => ShowPreviewNow();
@@ -180,8 +180,9 @@ namespace SmartClipboard
             {
                 settings.FirstRun = false;
                 settings.Save();
-                tray.ShowBalloonTip(6000, "Smart Clipboard is running",
-                    "Press " + settings.HotkeyText + " to open it. Everything you copy shows up there.", ToolTipIcon.None);
+                if (tray.Visible)
+                    tray.ShowBalloonTip(6000, "Smart Clipboard is running",
+                        "Press " + settings.HotkeyText + " to open it. Everything you copy shows up there.", ToolTipIcon.None);
             }
         }
 
@@ -468,6 +469,7 @@ namespace SmartClipboard
             bottom.SortBy = settings.SortBy;
             tips.SetToolTip(btnClose, "Hide (Esc / " + settings.HotkeyText + ")");
             tray.Text = "Smart Clipboard  ·  " + settings.HotkeyText;
+            tray.Visible = !settings.HideTrayIcon;
             bool ok = !IsHandleCreated || RegisterHotkey();
             if (IsHandleCreated) ApplyDwm();
             TrimHistory();
@@ -532,7 +534,7 @@ namespace SmartClipboard
         {
             if (settingsForm != null && !settingsForm.IsDisposed) { settingsForm.Activate(); return; }
             preview.HidePreview();
-            settingsForm = new SettingsForm(settings, items, ApplySettings, ClearHistory, ExportHistory, appIcon);
+            settingsForm = new SettingsForm(settings, items, ApplySettings, ClearHistory, ExportHistory, ExitApp, appIcon);
             settingsForm.FormClosed += (s, e) => { settingsForm = null; };
             settingsForm.Show();
             settingsForm.Activate();

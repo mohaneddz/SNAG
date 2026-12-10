@@ -61,6 +61,11 @@ namespace SmartClipboard
         public bool HoverPreview = true;
         public bool ShowToast = true;
         public bool Paused = false;
+        public bool HideTrayIcon = false;
+
+        // GIFs integration
+        public string GifProvider = "Tenor";
+        public string GifApiKey = "";
 
         // State
         public bool FirstRun = true;
