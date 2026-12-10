@@ -581,4 +581,212 @@ namespace SmartClipboard
                 Gfx.FillRound(e.Graphics, draggingThumb ? t.Accent : (hoverBar ? t.SubText : t.Track), tr, tr.Width / 2);
         }
     }
+
+    /// <summary>Themed rounded checkbox matching the active accent color.</summary>
+    internal class ThemedCheckBox : FlatControl
+    {
+        readonly string text;
+        bool isChecked, hover;
+        public event Action CheckedChanged;
+
+        public ThemedCheckBox(string text, bool initial)
+        {
+            this.text = text ?? "";
+            isChecked = initial;
+            Cursor = Cursors.Hand;
+            Height = S(24);
+            using (Graphics g = CreateGraphics())
+                Width = S(24) + TextRenderer.MeasureText(g, this.text, Fonts.Ui, Size.Empty, TextFormatFlags.NoPadding).Width + S(6);
+        }
+
+        public bool Checked
+        {
+            get { return isChecked; }
+            set { if (isChecked != value) { isChecked = value; Invalidate(); if (CheckedChanged != null) CheckedChanged(); } }
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button == MouseButtons.Left) Checked = !Checked;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Theme t = Theme.Current;
+            Graphics g = e.Graphics;
+            g.Clear(Parent != null ? Parent.BackColor : t.Bg);
+            int bs = S(16);
+            var box = new Rectangle(0, (Height - bs) / 2, bs, bs);
+            if (isChecked)
+            {
+                Color fill = hover ? Theme.Blend(t.Accent, t.Text, 0.12f) : t.Accent;
+                Gfx.FillRound(g, fill, box, S(4));
+                Gfx.Glyph(g, Glyphs.Check, Fonts.IconSmall, t.AccentText, box);
+            }
+            else
+            {
+                Gfx.FillRound(g, hover ? t.SurfaceHover : t.Input, box, S(4));
+                Gfx.DrawRound(g, hover ? t.Accent : t.SubText, box, S(4), 1.2f);
+            }
+            TextRenderer.DrawText(g, text, Fonts.Ui, new Rectangle(bs + S(8), 0, Math.Max(0, Width - bs - S(8)), Height), t.Text, Gfx.Line);
+        }
+    }
+
+    /// <summary>Rounded multiline editor with a custom thin Fluent scrollbar (no white Win32 scrollbars).</summary>
+    internal class ThemedTextArea : FlatControl
+    {
+        public readonly TextBox Box = new TextBox();
+        const int EM_LINESCROLL = 0x00B6;
+        const int EM_GETLINECOUNT = 0x00BA;
+        const int EM_GETFIRSTVISIBLELINE = 0x00CE;
+        bool draggingThumb, hoverBar;
+        int dragStartY, dragStartLine;
+        readonly Timer syncTimer = new Timer { Interval = 100 };
+
+        public ThemedTextArea(string text)
+        {
+            Box.Multiline = true;
+            Box.WordWrap = true;
+            Box.AcceptsReturn = true;
+            Box.AcceptsTab = true;
+            Box.ScrollBars = ScrollBars.None;
+            Box.BorderStyle = BorderStyle.None;
+            Box.Font = Fonts.Mono;
+            Box.Text = text ?? "";
+            Box.GotFocus += (s, e) => Invalidate();
+            Box.LostFocus += (s, e) => Invalidate();
+            Box.TextChanged += (s, e) => Invalidate();
+            Box.KeyUp += (s, e) => Invalidate();
+            Box.MouseWheel += (s, e) =>
+            {
+                int lines = -e.Delta / 120 * 3;
+                Native.SendMessage(Box.Handle, EM_LINESCROLL, IntPtr.Zero, (IntPtr)lines);
+                Invalidate();
+            };
+            Controls.Add(Box);
+            syncTimer.Tick += (s, e) => { if (Visible && Box.Focused) Invalidate(); };
+            syncTimer.Start();
+            ApplyTheme();
+        }
+
+        public void ApplyTheme()
+        {
+            Theme t = Theme.Current;
+            Box.Font = Fonts.Mono;
+            Box.BackColor = t.Input;
+            Box.ForeColor = t.Text;
+            PerformLayout();
+            Invalidate(true);
+        }
+
+        int LineHeight
+        {
+            get { return Math.Max(12, TextRenderer.MeasureText("Mg", Box.Font, Size.Empty, TextFormatFlags.NoPadding).Height); }
+        }
+
+        int TotalLines
+        {
+            get { return Box.IsHandleCreated ? Math.Max(1, (int)Native.SendMessage(Box.Handle, EM_GETLINECOUNT, IntPtr.Zero, IntPtr.Zero)) : 1; }
+        }
+
+        int FirstVisibleLine
+        {
+            get { return Box.IsHandleCreated ? Math.Max(0, (int)Native.SendMessage(Box.Handle, EM_GETFIRSTVISIBLELINE, IntPtr.Zero, IntPtr.Zero)) : 0; }
+        }
+
+        int VisibleLines
+        {
+            get { return Math.Max(1, Box.ClientSize.Height / LineHeight); }
+        }
+
+        Rectangle ThumbRect()
+        {
+            int total = TotalLines;
+            int vis = VisibleLines;
+            if (total <= vis) return Rectangle.Empty;
+            int trackTop = S(6), trackH = Math.Max(1, Height - S(12));
+            int maxFirst = Math.Max(1, total - vis);
+            int first = Math.Min(maxFirst, FirstVisibleLine);
+            int th = Math.Max(S(26), (int)((long)trackH * vis / total));
+            int ty = trackTop + (int)((long)first * (trackH - th) / maxFirst);
+            int w = (hoverBar || draggingThumb) ? S(6) : S(4);
+            return new Rectangle(Width - w - S(4), ty, w, th);
+        }
+
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            int pad = S(10), bar = S(14);
+            Box.SetBounds(pad, pad, Math.Max(S(40), Width - pad - bar), Math.Max(S(40), Height - pad * 2));
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button == MouseButtons.Left && e.X >= Width - S(16) && TotalLines > VisibleLines)
+            {
+                draggingThumb = true;
+                dragStartY = e.Y;
+                dragStartLine = FirstVisibleLine;
+                Capture = true;
+                Invalidate();
+                return;
+            }
+            Box.Focus();
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (draggingThumb)
+            {
+                int total = TotalLines, vis = VisibleLines;
+                int maxFirst = Math.Max(1, total - vis);
+                Rectangle tr = ThumbRect();
+                int track = Math.Max(1, Height - S(12) - tr.Height);
+                int target = Math.Max(0, Math.Min(maxFirst, dragStartLine + (int)((long)(e.Y - dragStartY) * maxFirst / track)));
+                int delta = target - FirstVisibleLine;
+                if (delta != 0) Native.SendMessage(Box.Handle, EM_LINESCROLL, IntPtr.Zero, (IntPtr)delta);
+                Invalidate();
+                return;
+            }
+            bool hb = TotalLines > VisibleLines && e.X >= Width - S(16);
+            if (hb != hoverBar) { hoverBar = hb; Cursor = hb ? Cursors.Hand : Cursors.IBeam; Invalidate(); }
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (draggingThumb) { draggingThumb = false; Capture = false; Invalidate(); }
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (hoverBar && !draggingThumb) { hoverBar = false; Cursor = Cursors.Default; Invalidate(); }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Theme t = Theme.Current;
+            Graphics g = e.Graphics;
+            g.Clear(Parent != null ? Parent.BackColor : t.Bg);
+            var r = new Rectangle(0, 0, Width, Height);
+            Gfx.FillRound(g, t.Input, r, t.SmallRadius);
+            Gfx.DrawRound(g, Box.Focused ? t.Accent : t.Border, r, t.SmallRadius, Box.Focused ? 1.5f : 1f);
+            Rectangle tr = ThumbRect();
+            if (!tr.IsEmpty)
+                Gfx.FillRound(g, draggingThumb ? t.Accent : (hoverBar ? t.SubText : t.Track), tr, tr.Width / 2);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) syncTimer.Dispose();
+            base.Dispose(disposing);
+        }
+    }
 }

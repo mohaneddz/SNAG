@@ -1138,7 +1138,7 @@ namespace SmartClipboard
     {
         public readonly TextBox Box;
         public readonly TextBox LabelBox;
-        public readonly CheckBox PinBox;
+        public readonly ThemedCheckBox PinBox;
         readonly Label countLabel;
 
         public EditForm(string text, Icon icon, string title = "Edit clipboard item", bool showSnippetOptions = false, string initialLabel = "")
@@ -1163,13 +1163,10 @@ namespace SmartClipboard
             topBar.Controls.Add(lblWrap);
             topBar.Controls.Add(lblHint);
 
-            Box = new TextBox
-            {
-                Multiline = true, ScrollBars = ScrollBars.Both, WordWrap = false, AcceptsReturn = true, AcceptsTab = true,
-                Dock = DockStyle.Fill, Text = text ?? "", Font = Fonts.Mono, BackColor = t.Input, ForeColor = t.Text, BorderStyle = BorderStyle.None
-            };
+            var editor = new ThemedTextArea(text ?? "") { Dock = DockStyle.Fill };
+            Box = editor.Box;
             var holder = new Panel { Dock = DockStyle.Fill, Padding = new Padding(Theme.S(14), Theme.S(6), Theme.S(14), 0) };
-            holder.Controls.Add(Box);
+            holder.Controls.Add(editor);
 
             var footer = new Panel { Dock = DockStyle.Bottom, Height = Theme.S(52), Padding = new Padding(Theme.S(14), Theme.S(10), Theme.S(14), Theme.S(10)) };
             countLabel = new Label { AutoSize = true, Dock = DockStyle.Left, ForeColor = t.SubText, Font = Fonts.UiSmall, TextAlign = ContentAlignment.MiddleLeft };
@@ -1183,7 +1180,7 @@ namespace SmartClipboard
 
             if (showSnippetOptions)
             {
-                PinBox = new CheckBox { Text = "Pin snippet", Checked = true, AutoSize = true, ForeColor = t.Text, Margin = new Padding(0, Theme.S(6), Theme.S(12), 0) };
+                PinBox = new ThemedCheckBox("Pin snippet", true) { Margin = new Padding(0, Theme.S(4), Theme.S(14), 0) };
                 right.Controls.Add(PinBox);
             }
 
@@ -1272,7 +1269,7 @@ namespace SmartClipboard
     internal class CustomExtraForm : Form
     {
         public readonly TextBox ValueBox, NameBox;
-        public readonly CheckBox FavBox;
+        public readonly ThemedCheckBox FavBox;
 
         public CustomExtraForm(string kindLabel, Icon icon)
         {
@@ -1299,7 +1296,7 @@ namespace SmartClipboard
             var nameInp = new ThemedInput("", 368) { Location = new Point(Theme.S(16), Theme.S(100)) };
             NameBox = nameInp.Box;
 
-            FavBox = new CheckBox { Text = "Also add to favorites", Checked = true, AutoSize = true, Location = new Point(Theme.S(16), Theme.S(142)), ForeColor = t.Text };
+            FavBox = new ThemedCheckBox("Also add to favorites", true) { Location = new Point(Theme.S(16), Theme.S(142)) };
 
             var btnFlow = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = Theme.S(50), FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(Theme.S(16), Theme.S(8), Theme.S(16), Theme.S(10)), WrapContents = false };
             var ok = new ThemedButton("Save", ButtonKind.Primary) { Margin = new Padding(Theme.S(8), 0, 0, 0) };
