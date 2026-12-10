@@ -53,7 +53,7 @@ namespace SmartClipboard
             this.exportHistory = exportHistory;
             this.exitApp = exitApp;
             pageTitleFont = new Font(Fonts.Title.FontFamily, Fonts.Title.Size + 3.5f, FontStyle.Bold);
-            headerIcon = icon != null ? new Bitmap(icon.ToBitmap(), S(18), S(18)) : null;
+            headerIcon = null;
 
             Text = "SNAG Settings";
             Icon = icon;
