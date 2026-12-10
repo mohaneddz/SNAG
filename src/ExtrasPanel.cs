@@ -16,6 +16,7 @@ namespace SmartClipboard
         public event Action<ExtraItem> ItemFavoriteToggled;
         public event Action<ExtraItem> ItemDeleteRequested;
         public event Action<int> CategoryTabSelected;
+        public event Action<ExtraItem, Rectangle> ZoomChanged;
 
         class SectionBlock
         {
@@ -39,8 +40,9 @@ namespace SmartClipboard
 
         int scrollY, maxScroll, hoverIndex = -1;
         int cols = 1, cellW = 44, cellH = 44, gap = 6, padX = 8, padY = 6;
-        bool draggingThumb;
-        int dragStartY, dragStartScroll;
+        bool draggingThumb, zooming;
+        int dragStartY, dragStartScroll, holdIndex = -1;
+        readonly Timer holdTimer = new Timer { Interval = 210 };
 
         bool HasTabs { get { return tabLabels != null && tabLabels.Length > 0 && mode != AppMode.Fancy; } }
         int TabBarHeight { get { return HasTabs ? S(34) : 0; } }
@@ -51,6 +53,33 @@ namespace SmartClipboard
         {
             Cursor = Cursors.Hand;
             ColorEmoji.FlagLoaded += OnFlagLoaded;
+            holdTimer.Tick += (s, e) =>
+            {
+                holdTimer.Stop();
+                if (holdIndex >= 0 && holdIndex < items.Count)
+                {
+                    zooming = true;
+                    Capture = true;
+                    if (ZoomChanged != null) ZoomChanged(items[holdIndex], RectangleToScreen(CellRectForIndex(holdIndex)));
+                }
+            };
+        }
+
+        Rectangle CellRectForIndex(int index)
+        {
+            int viewTop = TabBarHeight;
+            int strideX = cellW + gap, strideY = cellH + gap;
+            for (int s = 0; s < sections.Count; s++)
+            {
+                SectionBlock sec = sections[s];
+                if (index >= sec.StartIndex && index < sec.StartIndex + sec.Count)
+                {
+                    int off = index - sec.StartIndex;
+                    int r = off / cols, c = off % cols;
+                    return new Rectangle(padX + c * strideX, viewTop + sec.GridTopY + r * strideY - scrollY, cellW, cellH);
+                }
+            }
+            return new Rectangle(0, viewTop, cellW, cellH);
         }
 
         void OnFlagLoaded()
@@ -62,7 +91,11 @@ namespace SmartClipboard
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) ColorEmoji.FlagLoaded -= OnFlagLoaded;
+            if (disposing)
+            {
+                ColorEmoji.FlagLoaded -= OnFlagLoaded;
+                holdTimer.Dispose();
+            }
             base.Dispose(disposing);
         }
 
@@ -317,6 +350,18 @@ namespace SmartClipboard
                 dragStartY = e.Y;
                 dragStartScroll = scrollY;
                 Capture = true;
+                return;
+            }
+            if (e.Button == MouseButtons.Left)
+            {
+                int idx = HitTestCell(e.Location);
+                if (idx >= 0)
+                {
+                    holdIndex = idx;
+                    zooming = false;
+                    holdTimer.Stop();
+                    holdTimer.Start();
+                }
             }
         }
 
@@ -333,6 +378,18 @@ namespace SmartClipboard
                 Invalidate();
                 return;
             }
+            if (zooming)
+            {
+                int idx = HitTestCell(e.Location);
+                if (idx >= 0 && idx < items.Count && idx != holdIndex)
+                {
+                    holdIndex = idx;
+                    hoverIndex = idx;
+                    Invalidate();
+                    if (ZoomChanged != null) ZoomChanged(items[idx], RectangleToScreen(CellRectForIndex(idx)));
+                }
+                return;
+            }
             int ht = HitTestTab(e.Location);
             int hc = ht >= 0 ? -1 : HitTestCell(e.Location);
             Cursor = (ht >= 0 || hc >= 0) ? Cursors.Hand : Cursors.Default;
@@ -347,6 +404,16 @@ namespace SmartClipboard
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            holdTimer.Stop();
+            if (zooming)
+            {
+                zooming = false;
+                Capture = false;
+                holdIndex = -1;
+                if (ZoomChanged != null) ZoomChanged(null, Rectangle.Empty);
+                return;
+            }
+            holdIndex = -1;
             if (draggingThumb) { draggingThumb = false; Capture = false; return; }
             int ht = HitTestTab(e.Location);
             if (ht >= 0 && e.Button == MouseButtons.Left)

@@ -64,7 +64,7 @@ namespace SmartClipboard
         public bool HideTrayIcon = false;
 
         // GIFs integration
-        public string GifProvider = "Tenor";
+        public string GifProvider = "KLIPY";
         public string GifApiKey = "";
 
         // State

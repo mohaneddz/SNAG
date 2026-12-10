@@ -36,6 +36,7 @@ namespace SmartClipboard
         readonly ToolTip tips = new ToolTip { ShowAlways = true, InitialDelay = 400 };
         readonly Worker worker = new Worker();
         readonly PreviewForm preview;
+        readonly ZoomPopup zoomPopup;
         readonly NotifyIcon tray;
         readonly ToolStripMenuItem trayPause;
         readonly Timer hoverTimer = new Timer { Interval = 450 };
@@ -96,6 +97,7 @@ namespace SmartClipboard
             btnSettings = HeaderButton(Glyphs.Settings, "Settings (Ctrl+,)", OpenSettings);
             btnClose = HeaderButton(Glyphs.Close, "Hide (Esc / " + settings.HotkeyText + ")", HideWindow);
             preview = new PreviewForm(worker);
+            zoomPopup = new ZoomPopup();
 
             filters.CountProvider = idx => items.Count(it => MatchesFilter(it, idx));
             modeBar.Changed += OnModeChanged;
@@ -105,6 +107,7 @@ namespace SmartClipboard
             extrasPanel.ItemCopyRequested += OnExtraCopy;
             extrasPanel.ItemFavoriteToggled += OnExtraFavorite;
             extrasPanel.ItemDeleteRequested += OnExtraDelete;
+            extrasPanel.ZoomChanged += (it, rect) => { if (it == null) zoomPopup.HideZoom(); else zoomPopup.ShowExtra(modeBar.Selected, it, rect, Bounds); };
             extrasPanel.CategoryTabSelected += idx =>
             {
                 filters.Selected = idx;
@@ -117,6 +120,7 @@ namespace SmartClipboard
             gifPanel.CopyUrlRequested += url => CopyTextValue(url, "Copied GIF URL");
             gifPanel.OpenSettingsRequested += OpenSettings;
             gifPanel.ToastRequested += msg => ShowToast(msg);
+            gifPanel.ZoomChanged += (ge, rect) => { if (ge == null) zoomPopup.HideZoom(); else zoomPopup.ShowGif(ge, rect, Bounds); };
             list.PasteRequested += PasteItems;
             list.ContextRequested += ShowItemMenu;
             list.CopyRequested += it => CopyItemOrPath(new List<ClipItem> { it });
@@ -124,6 +128,7 @@ namespace SmartClipboard
             list.DeleteRequested += it => DeleteItems(new List<ClipItem> { it });
             list.ThumbNeeded += RequestThumb;
             list.HoverChanged += OnHoverChanged;
+            list.ZoomChanged += (it, rect) => { hoverTimer.Stop(); if (it == null) preview.HidePreview(); else preview.ShowFor(it, rect, Bounds); };
             list.SelectionChanged += UpdateBottom;
             list.DragDataProvider = its => { preview.HidePreview(); return ClipData.BuildDragData(Order(its), settings); };
             bottom.PasteClicked += () => PasteItems(new List<ClipItem>(list.Selection), false);
@@ -357,6 +362,7 @@ namespace SmartClipboard
         void HideWindow()
         {
             preview.HidePreview();
+            if (zoomPopup != null) zoomPopup.HideZoom();
             hoverTimer.Stop();
             if (gifPanel != null) gifPanel.SetActive(false);
             LeaveKeyboardMode(keyboardMode);
@@ -655,6 +661,7 @@ namespace SmartClipboard
         void OnModeChanged()
         {
             preview.HidePreview();
+            if (zoomPopup != null) zoomPopup.HideZoom();
             hoverTimer.Stop();
             AppMode m = modeBar.Selected;
             list.Visible = m == AppMode.Clipboard;

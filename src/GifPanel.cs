@@ -42,6 +42,7 @@ namespace SmartClipboard
         public event Action<string> CopyUrlRequested;
         public event Action OpenSettingsRequested;
         public event Action<string> ToastRequested;
+        public event Action<GifEntry, Rectangle> ZoomChanged;
 
         public static readonly string[] FilterLabels = { "All", "Favs", "Online", "Local" };
 
@@ -55,8 +56,9 @@ namespace SmartClipboard
         int requestVersion;
         int scrollY, maxScroll, hoverIndex = -1, hoverBtn = -1;
         int cols = 2, cellW = 160, cellH = 104, gap = 8, padX = 8;
-        bool loadingOnline, draggingThumb;
-        int dragStartY, dragStartScroll;
+        bool loadingOnline, draggingThumb, zooming;
+        int dragStartY, dragStartScroll, holdIndex = -1;
+        readonly Timer holdTimer = new Timer { Interval = 210 };
         string statusMsg = "";
 
         Rectangle btnAddR, btnFolderR, btnApiR;
@@ -90,6 +92,16 @@ namespace SmartClipboard
             {
                 searchDebounce.Stop();
                 ReloadNow();
+            };
+            holdTimer.Tick += (s, e) =>
+            {
+                holdTimer.Stop();
+                if (holdIndex >= 0 && holdIndex < entries.Count)
+                {
+                    zooming = true;
+                    Capture = true;
+                    if (ZoomChanged != null) ZoomChanged(entries[holdIndex], RectangleToScreen(CellRect(holdIndex)));
+                }
             };
         }
 
@@ -135,7 +147,7 @@ namespace SmartClipboard
                     loadingOnline = true;
                     statusMsg = string.IsNullOrEmpty(pendingQuery) ? "Loading trending GIFs…" : "Searching GIFs…";
                     string q = pendingQuery;
-                    string provider = settings.GifProvider ?? "Tenor";
+                    string provider = (string.IsNullOrEmpty(settings.GifProvider) || settings.GifProvider == "Tenor") ? "KLIPY" : settings.GifProvider;
                     string key = settings.GifApiKey.Trim();
                     ThreadPool.QueueUserWorkItem(_ => FetchOnline(ver, provider, key, q));
                 }
@@ -144,8 +156,8 @@ namespace SmartClipboard
                     loadingOnline = false;
                     if (wantOnline && !hasKey)
                         statusMsg = entries.Count > 0
-                            ? "Showing local GIFs  ·  Add a free API key in Settings for online search"
-                            : "Add a free Tenor, GIPHY, or KLIPY API key in Settings, or click + Add GIF";
+                            ? "Showing local GIFs  ·  Add a free KLIPY or GIPHY key in Settings"
+                            : "Add a free KLIPY or GIPHY API key in Settings, or click + Add GIF";
                     else
                         statusMsg = entries.Count == 0 ? "No local GIFs yet — click + Add GIF to add some" : "";
                 }
@@ -260,16 +272,10 @@ namespace SmartClipboard
                     ? "https://api.giphy.com/v1/gifs/trending?api_key=" + ek + "&limit=24&rating=pg-13"
                     : "https://api.giphy.com/v1/gifs/search?api_key=" + ek + "&q=" + eq + "&limit=24&rating=pg-13";
             }
-            if (string.Equals(provider, "KLIPY", StringComparison.OrdinalIgnoreCase))
-            {
-                return string.IsNullOrEmpty(eq)
-                    ? "https://api.klipy.com/api/v1/" + ek + "/gifs/trending?per_page=24"
-                    : "https://api.klipy.com/api/v1/" + ek + "/gifs/search?q=" + eq + "&per_page=24";
-            }
-            // Default: Tenor v2
+            // Default: KLIPY
             return string.IsNullOrEmpty(eq)
-                ? "https://tenor.googleapis.com/v2/featured?key=" + ek + "&limit=24&media_filter=tinygif,gif"
-                : "https://tenor.googleapis.com/v2/search?key=" + ek + "&q=" + eq + "&limit=24&media_filter=tinygif,gif";
+                ? "https://api.klipy.com/api/v1/" + ek + "/gifs/trending?per_page=24"
+                : "https://api.klipy.com/api/v1/" + ek + "/gifs/search?q=" + eq + "&per_page=24";
         }
 
         static List<GifEntry> ParseApiResults(string provider, string json)
@@ -277,7 +283,6 @@ namespace SmartClipboard
             var list = new List<GifEntry>();
             if (string.IsNullOrEmpty(json)) return list;
 
-            // Extract all https://...gif URLs cleanly and pair preview/full URLs
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var rx = new Regex("https:\\\\/\\\\/[^\"\\s]+?\\.gif(?:\\?[^\"\\s]*)?|https://[^\"\\s]+?\\.gif(?:\\?[^\"\\s]*)?", RegexOptions.IgnoreCase);
             var matches = rx.Matches(json);
@@ -289,17 +294,8 @@ namespace SmartClipboard
                 if (seen.Add(u)) urls.Add(u);
             }
 
-            if (string.Equals(provider, "Tenor", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(provider, "GIPHY", StringComparison.OrdinalIgnoreCase))
             {
-                // Tenor returns tinygif + gif pairs; prefer tinygif for preview, gif for full
-                var previews = urls.Where(u => u.IndexOf("tinygif", StringComparison.OrdinalIgnoreCase) >= 0 || u.IndexOf("-2/", StringComparison.Ordinal) >= 0).ToList();
-                var source = previews.Count > 0 ? previews : urls;
-                foreach (string u in source.Take(24))
-                    list.Add(new GifEntry { Title = "Tenor GIF", PreviewUrl = u, FullUrl = u });
-            }
-            else if (string.Equals(provider, "GIPHY", StringComparison.OrdinalIgnoreCase))
-            {
-                // Prefer fixed_width_small / 200w for previews
                 var previews = urls.Where(u => u.IndexOf("200w.gif", StringComparison.OrdinalIgnoreCase) >= 0 || u.IndexOf("200.gif", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
                 var source = previews.Count > 0 ? previews : urls;
                 foreach (string u in source.Take(24))
@@ -307,8 +303,11 @@ namespace SmartClipboard
             }
             else
             {
-                foreach (string u in urls.Take(24))
-                    list.Add(new GifEntry { Title = "GIF", PreviewUrl = u, FullUrl = u });
+                // KLIPY returns hd/md/sm/xs variants per GIF; deduplicate by parent folder / prefer sm or md for crisp preview
+                var smUrls = urls.Where(u => u.IndexOf("/sm/", StringComparison.OrdinalIgnoreCase) >= 0 || u.IndexOf("_sm.", StringComparison.OrdinalIgnoreCase) >= 0 || u.IndexOf("/md/", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+                var source = smUrls.Count > 0 ? smUrls : urls;
+                foreach (string u in source.Take(24))
+                    list.Add(new GifEntry { Title = "KLIPY GIF", PreviewUrl = u, FullUrl = u });
             }
             return list;
         }
@@ -621,6 +620,18 @@ namespace SmartClipboard
                 dragStartY = e.Y;
                 dragStartScroll = scrollY;
                 Capture = true;
+                return;
+            }
+            if (e.Button == MouseButtons.Left)
+            {
+                int idx = HitTest(e.Location);
+                if (idx >= 0)
+                {
+                    holdIndex = idx;
+                    zooming = false;
+                    holdTimer.Stop();
+                    holdTimer.Start();
+                }
             }
         }
 
@@ -634,6 +645,18 @@ namespace SmartClipboard
                 int track = Math.Max(1, viewH - tr.Height);
                 scrollY = Math.Max(0, Math.Min(maxScroll, dragStartScroll + (int)((long)(e.Y - dragStartY) * maxScroll / track)));
                 Invalidate();
+                return;
+            }
+            if (zooming)
+            {
+                int idx = HitTest(e.Location);
+                if (idx >= 0 && idx < entries.Count && idx != holdIndex)
+                {
+                    holdIndex = idx;
+                    hoverIndex = idx;
+                    Invalidate();
+                    if (ZoomChanged != null) ZoomChanged(entries[idx], RectangleToScreen(CellRect(idx)));
+                }
                 return;
             }
             int hb = HitButton(e.Location);
@@ -651,6 +674,16 @@ namespace SmartClipboard
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            holdTimer.Stop();
+            if (zooming)
+            {
+                zooming = false;
+                Capture = false;
+                holdIndex = -1;
+                if (ZoomChanged != null) ZoomChanged(null, Rectangle.Empty);
+                return;
+            }
+            holdIndex = -1;
             if (draggingThumb) { draggingThumb = false; Capture = false; return; }
             int hb = HitButton(e.Location);
             if (hb >= 0 && e.Button == MouseButtons.Left)
@@ -760,6 +793,7 @@ namespace SmartClipboard
             {
                 animTimer.Dispose();
                 searchDebounce.Dispose();
+                holdTimer.Dispose();
                 ClearEntries();
             }
             base.Dispose(disposing);

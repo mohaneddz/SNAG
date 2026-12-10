@@ -260,4 +260,197 @@ namespace SmartClipboard
             base.Dispose(disposing);
         }
     }
+
+    /// <summary>Instagram-style hold-to-zoom floating popup displayed outside the main window for Emojis, Kaomojis, Symbols, Fancy text, and GIFs.</summary>
+    internal class ZoomPopup : Form
+    {
+        AppMode extraMode;
+        ExtraItem extra;
+        GifEntry gif;
+        Rectangle anchor, host;
+        readonly Timer animTimer = new Timer { Interval = 75 };
+        Font bigSymbolFont, bigKaomojiFont, bigFancyFont;
+
+        static int S(int v) { return Theme.S(v); }
+
+        public ZoomPopup()
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            TopMost = true;
+            DoubleBuffered = true;
+            IntPtr h = Handle;
+            animTimer.Tick += (s, e) =>
+            {
+                if (!Visible || gif == null || gif.PreviewImage == null) { animTimer.Stop(); return; }
+                try { ImageAnimator.UpdateFrames(gif.PreviewImage); } catch { }
+                Invalidate();
+            };
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= Native.WS_EX_NOACTIVATE | Native.WS_EX_TOOLWINDOW | Native.WS_EX_TOPMOST;
+                cp.ClassStyle |= Native.CS_DROPSHADOW;
+                return cp;
+            }
+        }
+
+        protected override bool ShowWithoutActivation { get { return true; } }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            Native.SetDwm(Handle, Native.DWMWA_WINDOW_CORNER_PREFERENCE, 2);
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == Native.WM_MOUSEACTIVATE) { m.Result = (IntPtr)Native.MA_NOACTIVATE; return; }
+            if (m.Msg == Native.WM_NCHITTEST) { m.Result = (IntPtr)(-1); return; } // HTTRANSPARENT
+            base.WndProc(ref m);
+        }
+
+        public void ShowExtra(AppMode mode, ExtraItem it, Rectangle anchorScreen, Rectangle hostBounds)
+        {
+            if (it == null) { HideZoom(); return; }
+            gif = null;
+            animTimer.Stop();
+            extraMode = mode;
+            extra = it;
+            anchor = anchorScreen;
+            host = hostBounds;
+            Native.SetDwm(Handle, Native.DWMWA_BORDER_COLOR, Theme.ColorRef(Theme.Current.Accent));
+            Size sz = mode == AppMode.Emoji ? new Size(S(216), S(210)) :
+                      mode == AppMode.Symbols ? new Size(S(216), S(196)) :
+                      mode == AppMode.Kaomoji ? new Size(S(340), S(156)) :
+                      new Size(S(380), S(150));
+            PlaceOutside(sz);
+            if (!Visible) Show();
+            Invalidate();
+        }
+
+        public void ShowGif(GifEntry entry, Rectangle anchorScreen, Rectangle hostBounds)
+        {
+            if (entry == null) { HideZoom(); return; }
+            extra = null;
+            gif = entry;
+            anchor = anchorScreen;
+            host = hostBounds;
+            Native.SetDwm(Handle, Native.DWMWA_BORDER_COLOR, Theme.ColorRef(Theme.Current.Accent));
+            Size sz = new Size(S(320), S(260));
+            if (gif.PreviewImage != null && gif.PreviewImage.Width > 0 && gif.PreviewImage.Height > 0)
+            {
+                double k = Math.Min(S(360) / (double)gif.PreviewImage.Width, S(300) / (double)gif.PreviewImage.Height);
+                int w = Math.Max(S(200), (int)Math.Round(gif.PreviewImage.Width * k));
+                int h = Math.Max(S(150), (int)Math.Round(gif.PreviewImage.Height * k));
+                sz = new Size(w + S(24), h + S(52));
+            }
+            PlaceOutside(sz);
+            if (!Visible) Show();
+            if (gif.Animating) animTimer.Start();
+            Invalidate();
+        }
+
+        public void HideZoom()
+        {
+            animTimer.Stop();
+            extra = null;
+            gif = null;
+            if (Visible) Hide();
+        }
+
+        void PlaceOutside(Size sz)
+        {
+            Rectangle wa = Screen.FromRectangle(host).WorkingArea;
+            int gap = S(10);
+            int x = host.Left - sz.Width - gap;
+            if (x < wa.Left + S(6)) x = host.Right + gap;
+            if (x + sz.Width > wa.Right - S(6)) x = Math.Max(wa.Left + S(6), wa.Right - sz.Width - S(6));
+            int y = anchor.Top + (anchor.Height - sz.Height) / 2;
+            y = Math.Max(wa.Top + S(6), Math.Min(wa.Bottom - sz.Height - S(6), y));
+            Bounds = new Rectangle(x, y, sz.Width, sz.Height);
+        }
+
+        void EnsureFonts()
+        {
+            if (bigSymbolFont == null) bigSymbolFont = new Font(Fonts.SymbolFont.FontFamily, 48f);
+            if (bigKaomojiFont == null) bigKaomojiFont = new Font(Fonts.Ui.FontFamily, 18f);
+            if (bigFancyFont == null) bigFancyFont = new Font(Fonts.Ui.FontFamily, 16f);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Theme t = Theme.Current;
+            Graphics g = e.Graphics;
+            g.Clear(t.Surface);
+            using (var p = new Pen(t.Accent, 1.5f)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+
+            int pad = S(14);
+            int footerH = S(30);
+            var body = new Rectangle(pad, pad, Width - pad * 2, Height - pad * 2 - footerH);
+            var foot = new Rectangle(pad, Height - pad - footerH + S(6), Width - pad * 2, footerH - S(4));
+
+            if (gif != null)
+            {
+                if (gif.PreviewImage != null)
+                {
+                    try { Gfx.DrawImage(g, gif.PreviewImage, body, t.SmallRadius, false, null); } catch { }
+                }
+                else
+                {
+                    TextRenderer.DrawText(g, "Loading GIF…", Fonts.Ui, body, t.SubText, Gfx.Center);
+                }
+                using (var p = new Pen(t.Border)) g.DrawLine(p, pad, foot.Top - S(4), Width - pad, foot.Top - S(4));
+                TextRenderer.DrawText(g, gif.Title ?? "GIF", Fonts.UiSmall, foot, t.SubText, Gfx.Center);
+                return;
+            }
+
+            if (extra == null) return;
+            EnsureFonts();
+
+            if (extraMode == AppMode.Emoji)
+            {
+                if (!ColorEmoji.Draw(g, extra.Value, body, S(92), t.Text))
+                    TextRenderer.DrawText(g, extra.Value, bigSymbolFont, body, t.Text, Gfx.Center);
+                using (var p = new Pen(t.Border)) g.DrawLine(p, pad, foot.Top - S(4), Width - pad, foot.Top - S(4));
+                TextRenderer.DrawText(g, extra.Name, Fonts.UiSmall, foot, t.Text, Gfx.Center);
+            }
+            else if (extraMode == AppMode.Symbols)
+            {
+                TextRenderer.DrawText(g, extra.Value, bigSymbolFont, body, t.Text, Gfx.Center);
+                string code = extra.Value.Length > 0 ? "  ·  U+" + char.ConvertToUtf32(extra.Value, 0).ToString("X4") : "";
+                using (var p = new Pen(t.Border)) g.DrawLine(p, pad, foot.Top - S(4), Width - pad, foot.Top - S(4));
+                TextRenderer.DrawText(g, extra.Name + code, Fonts.UiSmall, foot, t.SubText, Gfx.Center);
+            }
+            else if (extraMode == AppMode.Kaomoji)
+            {
+                TextRenderer.DrawText(g, extra.Value, bigKaomojiFont, body, t.Text, Gfx.Center);
+                using (var p = new Pen(t.Border)) g.DrawLine(p, pad, foot.Top - S(4), Width - pad, foot.Top - S(4));
+                TextRenderer.DrawText(g, extra.Name + "  (" + extra.Category + ")", Fonts.UiSmall, foot, t.SubText, Gfx.Center);
+            }
+            else // Fancy
+            {
+                TextRenderer.DrawText(g, extra.Value, bigFancyFont, body, t.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+                using (var p = new Pen(t.Border)) g.DrawLine(p, pad, foot.Top - S(4), Width - pad, foot.Top - S(4));
+                TextRenderer.DrawText(g, extra.Name, Fonts.UiSmall, foot, t.Accent, Gfx.Center);
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                animTimer.Dispose();
+                if (bigSymbolFont != null) bigSymbolFont.Dispose();
+                if (bigKaomojiFont != null) bigKaomojiFont.Dispose();
+                if (bigFancyFont != null) bigFancyFont.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+    }
 }

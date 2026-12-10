@@ -267,12 +267,13 @@ namespace SmartClipboard
             Check("Hide system tray icon (keep running in background — use shortcut to open)", s.HideTrayIcon, v => s.HideTrayIcon = v, false);
 
             Section("GIF Search", "Optional API key to search online GIFs (local GIFs always work without a key).");
-            Combo("GIF provider", new[] { "Tenor", "GIPHY", "KLIPY" }, new[] { "Tenor (Google)", "GIPHY", "KLIPY" },
-                string.IsNullOrEmpty(s.GifProvider) ? "Tenor" : s.GifProvider, v => s.GifProvider = v, false);
+            string curGifProv = (string.IsNullOrEmpty(s.GifProvider) || s.GifProvider == "Tenor") ? "KLIPY" : s.GifProvider;
+            Combo("GIF provider", new[] { "KLIPY", "GIPHY" }, new[] { "KLIPY (Free tier)", "GIPHY" },
+                curGifProv, v => s.GifProvider = v, false);
             var gifKey = new TextBox { Text = s.GifApiKey ?? "", Width = S(245), UseSystemPasswordChar = true };
             gifKey.TextChanged += (o, e) => { s.GifApiKey = gifKey.Text.Trim(); Changed(false); };
             Row("API key", gifKey);
-            Span(new Label { Text = "Get a free key from Tenor (Google Cloud), GIPHY Developers, or KLIPY.", AutoSize = true, Tag = "sub", Margin = new Padding(0, 0, 0, S(6)) });
+            Span(new Label { Text = "Tenor was discontinued by Google in 2026. Get a free key at partner.klipy.com or developers.giphy.com.", AutoSize = true, Tag = "sub", Margin = new Padding(0, 0, 0, S(6)) });
         }
 
         void BuildData()

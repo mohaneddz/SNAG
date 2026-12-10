@@ -25,6 +25,7 @@ namespace SmartClipboard
         public event Action<ClipItem, Point> ContextRequested;          // item, screen point
         public event Action<ClipItem> CopyRequested, PinToggled, DeleteRequested, ThumbNeeded;
         public event Action<ClipItem, Rectangle> HoverChanged;          // item (or null), screen rect
+        public event Action<ClipItem, Rectangle> ZoomChanged;           // hold-to-zoom item (or null), screen rect
         public event Action SelectionChanged;
         public Func<List<ClipItem>, DataObject> DragDataProvider;
 
@@ -33,10 +34,11 @@ namespace SmartClipboard
         float scroll, targetScroll;
         readonly Timer anim = new Timer { Interval = 15 };
         readonly Timer toastTimer = new Timer { Interval = 1700 };
+        readonly Timer holdTimer = new Timer { Interval = 240 };
         readonly ToolTip itemTips = new ToolTip { ShowAlways = true, InitialDelay = 350 };
         string lastTip = "";
         string toastText;
-        bool toastSuccess;
+        bool toastSuccess, zooming;
         int hover = -1, hoverPart;   // hoverPart: 0 body, 1 copy/copy-path, 2 pin, 3 delete
         int anchor = -1, downIndex = -1, lastClickIndex = -1, lastClickTick;
         Point downPt;
@@ -52,6 +54,16 @@ namespace SmartClipboard
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             anim.Tick += (s, e) => Animate();
             toastTimer.Tick += (s, e) => { toastTimer.Stop(); toastText = null; Invalidate(); };
+            holdTimer.Tick += (s, e) =>
+            {
+                holdTimer.Stop();
+                if (downIndex >= 0 && downIndex < Items.Count)
+                {
+                    zooming = true;
+                    Capture = true;
+                    if (ZoomChanged != null) ZoomChanged(Items[downIndex], RectangleToScreen(ItemRect(downIndex)));
+                }
+            };
         }
 
         public void ShowToast(string message, bool success = true)
@@ -323,11 +335,24 @@ namespace SmartClipboard
                 Invalidate();
                 return;
             }
+            if (zooming)
+            {
+                int idx = HitTest(e.Location);
+                if (idx >= 0 && idx < Items.Count && idx != downIndex)
+                {
+                    downIndex = idx;
+                    hover = idx;
+                    Invalidate();
+                    if (ZoomChanged != null) ZoomChanged(Items[idx], RectangleToScreen(ItemRect(idx)));
+                }
+                return;
+            }
             if (e.Button == MouseButtons.Left && downIndex >= 0 && downIndex < Items.Count)
             {
                 Size ds = SystemInformation.DragSize;
                 if (Math.Abs(e.X - downPt.X) > ds.Width || Math.Abs(e.Y - downPt.Y) > ds.Height)
                 {
+                    holdTimer.Stop();
                     int idx = downIndex;
                     downIndex = -1;
                     StartDrag(idx);
@@ -363,11 +388,28 @@ namespace SmartClipboard
             }
             downPt = e.Location;
             downIndex = HitTest(e.Location);
+            zooming = false;
+            holdTimer.Stop();
+            if (e.Button == MouseButtons.Left && downIndex >= 0 && downIndex < Items.Count && ModifierKeys == Keys.None)
+            {
+                Rectangle r = ItemRect(downIndex);
+                if (!ActionButton(r, 0).Contains(e.Location) && !ActionButton(r, 1).Contains(e.Location) && !ActionButton(r, 2).Contains(e.Location))
+                    holdTimer.Start();
+            }
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            holdTimer.Stop();
+            if (zooming)
+            {
+                zooming = false;
+                Capture = false;
+                downIndex = -1;
+                if (ZoomChanged != null) ZoomChanged(null, Rectangle.Empty);
+                return;
+            }
             if (scrollDrag) { scrollDrag = false; Invalidate(); return; }
             int idx = HitTest(e.Location);
             int down = downIndex;
