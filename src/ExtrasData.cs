@@ -32,17 +32,27 @@ namespace SmartClipboard
 
         public static readonly string[] EmojiCategoryIcons =
         {
-            "✨", "🕒", "😀", "👋", "🐶", "🍕", "✈️", "⚽", "💡", "✅", "🏁"
+            "\uE71D", // All (grid)
+            "\uE81C", // Recent (clock)
+            "\uE76E", // Smileys
+            "\uE716", // People
+            "\uE706", // Animals / Nature (sun)
+            "\uEC32", // Food (cafe)
+            "\uE709", // Travel (airplane)
+            "\uE7FC", // Activities (game)
+            "\uEA80", // Objects (lightbulb)
+            "\uE73E", // Symbols (check)
+            "\uE7C1"  // Flags (flag)
         };
 
         public static readonly string[] KaomojiCategories =
         {
-            "All", "Recent", "Happy", "Love", "Shrug", "Sad", "Angry", "Surprised", "Wink & Smug", "Cool", "Animals"
+            "All", "Recent", "Happy", "Love", "Shrug", "Sad", "Angry", "Shock", "Smug", "Cool", "Animals"
         };
 
         public static readonly string[] SymbolCategories =
         {
-            "All", "Recent", "Arrows", "Math", "Currency", "Greek", "Stars & Hearts", "Checks & UI", "Punctuation", "Fractions & Super", "Keyboard"
+            "All", "Recent", "Arrows", "Math", "Currency", "Greek", "Stars", "Checks", "Marks", "Powers", "Keys"
         };
 
         public static readonly List<ExtraItem> Emojis = BuildEmojis();
@@ -1082,29 +1092,29 @@ namespace SmartClipboard
             add("(ノಠ益ಠ)ノ彡┻━┻", "Rage Flip", "Angry", "table flip mad");
             add("凸(￣ヘ￣)", "Rude", "Angry", "mad");
 
-            // Surprised
-            add("(⊙_⊙)", "Wide Eyed", "Surprised", "shocked wow");
-            add("(°o°)", "Shocked", "Surprised", "omg wow");
-            add("Σ(°△°|||)", "Startled", "Surprised", "shocked scared");
-            add("(ﾟДﾟ;)", "Panicked", "Surprised", "panic shock");
-            add("(O_O;)", "Stunned", "Surprised", "stunned");
-            add("ヽ(°〇°)ﾉ", "Whoa", "Surprised", "whoa omg");
-            add("щ(゜ロ゜щ)", "What?!", "Surprised", "what shock");
-            add("(⊙_◎)", "Mind Blown", "Surprised", "crazy confused");
+            // Shock
+            add("(⊙_⊙)", "Wide Eyed", "Shock", "shocked wow surprised");
+            add("(°o°)", "Shocked", "Shock", "omg wow surprised");
+            add("Σ(°△°|||)", "Startled", "Shock", "shocked scared");
+            add("(ﾟДﾟ;)", "Panicked", "Shock", "panic shock");
+            add("(O_O;)", "Stunned", "Shock", "stunned");
+            add("ヽ(°〇°)ﾉ", "Whoa", "Shock", "whoa omg");
+            add("щ(゜ロ゜щ)", "What?!", "Shock", "what shock");
+            add("(⊙_◎)", "Mind Blown", "Shock", "crazy confused");
 
-            // Wink & Smug
-            add("( ͡° ͜ʖ ͡°)", "Lenny Face", "Wink & Smug", "lenny smug meme");
-            add("( ͠° ͟ʖ ͡°)", "Skeptical Lenny", "Wink & Smug", "lenny sus");
-            add("( ͡~ ͜ʖ ͡°)", "Winking Lenny", "Wink & Smug", "lenny wink");
-            add("(¬‿¬)", "Smirk", "Wink & Smug", "smug sly");
-            add("(☞ﾟヮﾟ)☞", "Finger Guns Right", "Wink & Smug", "ayy cool point");
-            add("☜(ﾟヮﾟ☜)", "Finger Guns Left", "Wink & Smug", "ayy cool point");
-            add("(•̀ᴗ•́)و", "Got This", "Wink & Smug", "yes win");
-            add("(☆▽☆)", "Amazed", "Wink & Smug", "wow stars");
-            add("(・ω<)", "Cute Wink", "Wink & Smug", "wink cute");
-            add("(ゝω・)☆", "Sparkle Wink", "Wink & Smug", "wink star");
-            add("UwU", "UwU", "Wink & Smug", "uwu cute");
-            add("OwO", "OwO", "Wink & Smug", "owo curious");
+            // Smug
+            add("( ͡° ͜ʖ ͡°)", "Lenny Face", "Smug", "lenny smug meme wink");
+            add("( ͠° ͟ʖ ͡°)", "Skeptical Lenny", "Smug", "lenny sus");
+            add("( ͡~ ͜ʖ ͡°)", "Winking Lenny", "Smug", "lenny wink");
+            add("(¬‿¬)", "Smirk", "Smug", "smug sly");
+            add("(☞ﾟヮﾟ)☞", "Finger Guns Right", "Smug", "ayy cool point");
+            add("☜(ﾟヮﾟ☜)", "Finger Guns Left", "Smug", "ayy cool point");
+            add("(•̀ᴗ•́)و", "Got This", "Smug", "yes win");
+            add("(☆▽☆)", "Amazed", "Smug", "wow stars");
+            add("(・ω<)", "Cute Wink", "Smug", "wink cute");
+            add("(ゝω・)☆", "Sparkle Wink", "Smug", "wink star");
+            add("UwU", "UwU", "Smug", "uwu cute");
+            add("OwO", "OwO", "Smug", "owo curious");
 
             // Cool
             add("(⌐■_■)", "Deal With It", "Cool", "sunglasses cool");
@@ -1236,108 +1246,108 @@ namespace SmartClipboard
             add("Ψ", "Capital Psi", "Greek", "psi");
             add("Θ", "Capital Theta", "Greek", "theta");
 
-            // Stars & Hearts
-            add("★", "Black Star", "Stars & Hearts", "star solid");
-            add("☆", "White Star", "Stars & Hearts", "star outline");
-            add("✦", "Four Pointed Star", "Stars & Hearts", "sparkle star");
-            add("✧", "White Four Pointed Star", "Stars & Hearts", "sparkle");
-            add("✩", "Outlined Star", "Stars & Hearts", "star");
-            add("✪", "Circled Star", "Stars & Hearts", "star");
-            add("♥", "Black Heart", "Stars & Hearts", "heart love");
-            add("♡", "White Heart", "Stars & Hearts", "heart outline");
-            add("❥", "Rotated Heart", "Stars & Hearts", "heart");
-            add("♠", "Spade", "Stars & Hearts", "card");
-            add("♣", "Club", "Stars & Hearts", "card");
-            add("♦", "Diamond", "Stars & Hearts", "card");
-            add("♪", "Eighth Note", "Stars & Hearts", "music");
-            add("♫", "Beamed Notes", "Stars & Hearts", "music");
-            add("☀", "Sun", "Stars & Hearts", "sun");
-            add("☾", "Moon", "Stars & Hearts", "moon");
-            add("☁", "Cloud", "Stars & Hearts", "cloud");
-            add("☂", "Umbrella", "Stars & Hearts", "rain");
-            add("❄", "Snowflake", "Stars & Hearts", "snow");
-            add("✿", "Florette", "Stars & Hearts", "flower");
+            // Stars
+            add("★", "Black Star", "Stars", "star solid");
+            add("☆", "White Star", "Stars", "star outline");
+            add("✦", "Four Pointed Star", "Stars", "sparkle star");
+            add("✧", "White Four Pointed Star", "Stars", "sparkle");
+            add("✩", "Outlined Star", "Stars", "star");
+            add("✪", "Circled Star", "Stars", "star");
+            add("♥", "Black Heart", "Stars", "heart love");
+            add("♡", "White Heart", "Stars", "heart outline");
+            add("❥", "Rotated Heart", "Stars", "heart");
+            add("♠", "Spade", "Stars", "card");
+            add("♣", "Club", "Stars", "card");
+            add("♦", "Diamond", "Stars", "card");
+            add("♪", "Eighth Note", "Stars", "music");
+            add("♫", "Beamed Notes", "Stars", "music");
+            add("☀", "Sun", "Stars", "sun");
+            add("☾", "Moon", "Stars", "moon");
+            add("☁", "Cloud", "Stars", "cloud");
+            add("☂", "Umbrella", "Stars", "rain");
+            add("❄", "Snowflake", "Stars", "snow");
+            add("✿", "Florette", "Stars", "flower");
 
-            // Checks & UI
-            add("✓", "Check Mark", "Checks & UI", "check tick yes");
-            add("✔", "Heavy Check Mark", "Checks & UI", "check bold yes");
-            add("✕", "Multiplication X", "Checks & UI", "close x no");
-            add("✖", "Heavy X", "Checks & UI", "close bold no");
-            add("✗", "Ballot X", "Checks & UI", "cross no");
-            add("☐", "Ballot Box", "Checks & UI", "checkbox empty todo");
-            add("☑", "Checked Box", "Checks & UI", "checkbox done");
-            add("☒", "Crossed Box", "Checks & UI", "checkbox x");
-            add("•", "Bullet", "Checks & UI", "dot list");
-            add("◦", "White Bullet", "Checks & UI", "dot circle");
-            add("▪", "Small Square", "Checks & UI", "bullet square");
-            add("▫", "White Small Square", "Checks & UI", "bullet");
-            add("●", "Black Circle", "Checks & UI", "dot circle");
-            add("○", "White Circle", "Checks & UI", "circle");
-            add("■", "Black Square", "Checks & UI", "square");
-            add("□", "White Square", "Checks & UI", "square");
-            add("▲", "Up Triangle", "Checks & UI", "triangle");
-            add("▼", "Down Triangle", "Checks & UI", "triangle dropdown");
-            add("◆", "Black Diamond", "Checks & UI", "diamond");
-            add("◇", "White Diamond", "Checks & UI", "diamond");
-            add("⚠", "Warning", "Checks & UI", "warn alert");
-            add("⚡", "Lightning", "Checks & UI", "bolt fast");
-            add("⚙", "Gear", "Checks & UI", "settings");
+            // Checks
+            add("✓", "Check Mark", "Checks", "check tick yes");
+            add("✔", "Heavy Check Mark", "Checks", "check bold yes");
+            add("✕", "Multiplication X", "Checks", "close x no");
+            add("✖", "Heavy X", "Checks", "close bold no");
+            add("✗", "Ballot X", "Checks", "cross no");
+            add("☐", "Ballot Box", "Checks", "checkbox empty todo");
+            add("☑", "Checked Box", "Checks", "checkbox done");
+            add("☒", "Crossed Box", "Checks", "checkbox x");
+            add("•", "Bullet", "Checks", "dot list");
+            add("◦", "White Bullet", "Checks", "dot circle");
+            add("▪", "Small Square", "Checks", "bullet square");
+            add("▫", "White Small Square", "Checks", "bullet");
+            add("●", "Black Circle", "Checks", "dot circle");
+            add("○", "White Circle", "Checks", "circle");
+            add("■", "Black Square", "Checks", "square");
+            add("□", "White Square", "Checks", "square");
+            add("▲", "Up Triangle", "Checks", "triangle");
+            add("▼", "Down Triangle", "Checks", "triangle dropdown");
+            add("◆", "Black Diamond", "Checks", "diamond");
+            add("◇", "White Diamond", "Checks", "diamond");
+            add("⚠", "Warning", "Checks", "warn alert");
+            add("⚡", "Lightning", "Checks", "bolt fast");
+            add("⚙", "Gear", "Checks", "settings");
 
-            // Punctuation
-            add("—", "Em Dash", "Punctuation", "dash long");
-            add("–", "En Dash", "Punctuation", "dash medium");
-            add("…", "Ellipsis", "Punctuation", "dots three");
-            add("·", "Middle Dot", "Punctuation", "dot interpunct");
-            add("«", "Left Guillemet", "Punctuation", "quote");
-            add("»", "Right Guillemet", "Punctuation", "quote");
-            add("“", "Left Double Quote", "Punctuation", "quote");
-            add("”", "Right Double Quote", "Punctuation", "quote");
-            add("‘", "Left Single Quote", "Punctuation", "quote");
-            add("’", "Right Single Quote", "Punctuation", "quote");
-            add("§", "Section Sign", "Punctuation", "law section");
-            add("¶", "Pilcrow", "Punctuation", "paragraph");
-            add("†", "Dagger", "Punctuation", "footnote");
-            add("‡", "Double Dagger", "Punctuation", "footnote");
-            add("©", "Copyright", "Punctuation", "copyright");
-            add("®", "Registered", "Punctuation", "trademark");
-            add("™", "Trademark", "Punctuation", "tm");
-            add("№", "Numero", "Punctuation", "number");
-            add("¿", "Inverted Question", "Punctuation", "spanish");
-            add("¡", "Inverted Exclamation", "Punctuation", "spanish");
+            // Marks
+            add("—", "Em Dash", "Marks", "dash long punctuation");
+            add("–", "En Dash", "Marks", "dash medium punctuation");
+            add("…", "Ellipsis", "Marks", "dots three");
+            add("·", "Middle Dot", "Marks", "dot interpunct");
+            add("«", "Left Guillemet", "Marks", "quote");
+            add("»", "Right Guillemet", "Marks", "quote");
+            add("“", "Left Double Quote", "Marks", "quote");
+            add("”", "Right Double Quote", "Marks", "quote");
+            add("‘", "Left Single Quote", "Marks", "quote");
+            add("’", "Right Single Quote", "Marks", "quote");
+            add("§", "Section Sign", "Marks", "law section");
+            add("¶", "Pilcrow", "Marks", "paragraph");
+            add("†", "Dagger", "Marks", "footnote");
+            add("‡", "Double Dagger", "Marks", "footnote");
+            add("©", "Copyright", "Marks", "copyright");
+            add("®", "Registered", "Marks", "trademark");
+            add("™", "Trademark", "Marks", "tm");
+            add("№", "Numero", "Marks", "number");
+            add("¿", "Inverted Question", "Marks", "spanish");
+            add("¡", "Inverted Exclamation", "Marks", "spanish");
 
-            // Fractions & Superscript
-            add("½", "One Half", "Fractions & Super", "1/2 fraction");
-            add("⅓", "One Third", "Fractions & Super", "1/3 fraction");
-            add("⅔", "Two Thirds", "Fractions & Super", "2/3 fraction");
-            add("¼", "One Quarter", "Fractions & Super", "1/4 fraction");
-            add("¾", "Three Quarters", "Fractions & Super", "3/4 fraction");
-            add("⅛", "One Eighth", "Fractions & Super", "1/8 fraction");
-            add("⁰", "Superscript 0", "Fractions & Super", "power 0");
-            add("¹", "Superscript 1", "Fractions & Super", "power 1");
-            add("²", "Superscript 2", "Fractions & Super", "squared power 2");
-            add("³", "Superscript 3", "Fractions & Super", "cubed power 3");
-            add("⁴", "Superscript 4", "Fractions & Super", "power 4");
-            add("⁵", "Superscript 5", "Fractions & Super", "power 5");
-            add("ⁿ", "Superscript n", "Fractions & Super", "power n");
-            add("₀", "Subscript 0", "Fractions & Super", "sub 0");
-            add("₁", "Subscript 1", "Fractions & Super", "sub 1");
-            add("₂", "Subscript 2", "Fractions & Super", "sub 2");
-            add("₃", "Subscript 3", "Fractions & Super", "sub 3");
+            // Powers
+            add("½", "One Half", "Powers", "1/2 fraction");
+            add("⅓", "One Third", "Powers", "1/3 fraction");
+            add("⅔", "Two Thirds", "Powers", "2/3 fraction");
+            add("¼", "One Quarter", "Powers", "1/4 fraction");
+            add("¾", "Three Quarters", "Powers", "3/4 fraction");
+            add("⅛", "One Eighth", "Powers", "1/8 fraction");
+            add("⁰", "Superscript 0", "Powers", "power 0");
+            add("¹", "Superscript 1", "Powers", "power 1");
+            add("²", "Superscript 2", "Powers", "squared power 2");
+            add("³", "Superscript 3", "Powers", "cubed power 3");
+            add("⁴", "Superscript 4", "Powers", "power 4");
+            add("⁵", "Superscript 5", "Powers", "power 5");
+            add("ⁿ", "Superscript n", "Powers", "power n");
+            add("₀", "Subscript 0", "Powers", "sub 0");
+            add("₁", "Subscript 1", "Powers", "sub 1");
+            add("₂", "Subscript 2", "Powers", "sub 2");
+            add("₃", "Subscript 3", "Powers", "sub 3");
 
-            // Keyboard & Tech
-            add("⌘", "Command", "Keyboard", "cmd mac key");
-            add("⌥", "Option", "Keyboard", "alt mac key");
-            add("⇧", "Shift", "Keyboard", "shift key");
-            add("⌃", "Control", "Keyboard", "ctrl key");
-            add("⏎", "Return / Enter", "Keyboard", "enter key");
-            add("⌫", "Backspace", "Keyboard", "delete key");
-            add("⌦", "Forward Delete", "Keyboard", "del key");
-            add("⎋", "Escape", "Keyboard", "esc key");
-            add("⇥", "Tab", "Keyboard", "tab key");
-            add("⇪", "Caps Lock", "Keyboard", "caps key");
-            add("␣", "Space", "Keyboard", "space key");
-            add("⊞", "Windows Key", "Keyboard", "win key");
-            add("⏏", "Eject", "Keyboard", "eject");
+            // Keys
+            add("⌘", "Command", "Keys", "cmd mac key keyboard");
+            add("⌥", "Option", "Keys", "alt mac key keyboard");
+            add("⇧", "Shift", "Keys", "shift key keyboard");
+            add("⌃", "Control", "Keys", "ctrl key keyboard");
+            add("⏎", "Return / Enter", "Keys", "enter key keyboard");
+            add("⌫", "Backspace", "Keys", "delete key keyboard");
+            add("⌦", "Forward Delete", "Keys", "del key keyboard");
+            add("⎋", "Escape", "Keys", "esc key keyboard");
+            add("⇥", "Tab", "Keys", "tab key keyboard");
+            add("⇪", "Caps Lock", "Keys", "caps key keyboard");
+            add("␣", "Space", "Keys", "space key keyboard");
+            add("⊞", "Windows Key", "Keys", "win key keyboard");
+            add("⏏", "Eject", "Keys", "eject keyboard");
 
             return l;
         }

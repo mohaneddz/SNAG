@@ -390,8 +390,7 @@ namespace SmartClipboard
 
                     if (isEmojiTabs)
                     {
-                        if (!ColorEmoji.Draw(g, tabIcons[i], r, S(15), sel ? t.Accent : t.Text))
-                            TextRenderer.DrawText(g, tabIcons[i], Fonts.Ui, r, sel ? t.Accent : t.Text, Gfx.Center);
+                        Gfx.Glyph(g, tabIcons[i], Fonts.Icon, sel ? t.Accent : (hov ? t.Text : t.SubText), r);
                     }
                     else
                     {
@@ -517,10 +516,10 @@ namespace SmartClipboard
             {
                 if (mode == AppMode.Emoji && tabIcons != null && hoverTab < tabIcons.Length)
                 {
-                    if (ColorEmoji.Draw(g, tabIcons[hoverTab], new Rectangle(textX, barY + S(2), S(24), PreviewBarHeight - S(4)), S(14), t.Text))
-                        textX += S(26);
+                    Gfx.Glyph(g, tabIcons[hoverTab], Fonts.IconSmall, t.SubText, new Rectangle(textX, barY, S(20), PreviewBarHeight));
+                    textX += S(22);
                 }
-                hint = tabLabels[hoverTab] + "  ·  Click to filter category";
+                hint = tabLabels[hoverTab];
             }
             else if (hoverIndex >= 0 && hoverIndex < items.Count)
             {
