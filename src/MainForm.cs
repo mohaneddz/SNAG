@@ -99,9 +99,16 @@ namespace SmartClipboard
             filters.CountProvider = idx => items.Count(it => MatchesFilter(it, idx));
             modeBar.Changed += OnModeChanged;
             search.Box.TextChanged += (s, e) => RefreshActiveView(false);
-            filters.Changed += () => { modeFilters[(int)modeBar.Selected] = filters.Selected; RefreshActiveView(true); };
+            filters.Changed += () => { modeFilters[(int)modeBar.Selected] = filters.Selected; SyncExtrasTabs(); RefreshActiveView(true); };
             extrasPanel.ItemPasteRequested += OnExtraPaste;
             extrasPanel.ItemCopyRequested += OnExtraCopy;
+            extrasPanel.CategoryTabSelected += idx =>
+            {
+                filters.Selected = idx;
+                filters.Invalidate();
+                modeFilters[(int)modeBar.Selected] = idx;
+                RefreshActiveView(true);
+            };
             gifPanel.PasteFileRequested += PasteGifFile;
             gifPanel.PasteUrlRequested += PasteText;
             gifPanel.CopyUrlRequested += url => CopyTextValue(url, "Copied GIF URL");
@@ -642,18 +649,21 @@ namespace SmartClipboard
                     filters.Visible = true;
                     filters.CountProvider = null;
                     filters.SetOptions(ExtrasData.EmojiCategories, null, saved);
+                    extrasPanel.SetCategories(ExtrasData.EmojiCategories, ExtrasData.EmojiCategoryIcons, saved);
                     search.SetPlaceholder("Search emojis…");
                     break;
                 case AppMode.Kaomoji:
                     filters.Visible = true;
                     filters.CountProvider = null;
                     filters.SetOptions(ExtrasData.KaomojiCategories, null, saved);
+                    extrasPanel.SetCategories(ExtrasData.KaomojiCategories, null, saved);
                     search.SetPlaceholder("Search kaomojis…");
                     break;
                 case AppMode.Symbols:
                     filters.Visible = true;
                     filters.CountProvider = null;
                     filters.SetOptions(ExtrasData.SymbolCategories, null, saved);
+                    extrasPanel.SetCategories(ExtrasData.SymbolCategories, null, saved);
                     search.SetPlaceholder("Search symbols…");
                     break;
                 case AppMode.Gifs:
@@ -665,11 +675,20 @@ namespace SmartClipboard
                 case AppMode.Fancy:
                     filters.Visible = false;
                     filters.CountProvider = null;
+                    extrasPanel.SetCategories(null, null, 0);
                     search.SetPlaceholder("Type text to stylize (or uses latest clip)…");
                     break;
             }
             LayoutUi();
             RefreshActiveView(true);
+        }
+
+        void SyncExtrasTabs()
+        {
+            AppMode m = modeBar.Selected;
+            if (m == AppMode.Emoji) extrasPanel.SetCategories(ExtrasData.EmojiCategories, ExtrasData.EmojiCategoryIcons, filters.Selected);
+            else if (m == AppMode.Kaomoji) extrasPanel.SetCategories(ExtrasData.KaomojiCategories, null, filters.Selected);
+            else if (m == AppMode.Symbols) extrasPanel.SetCategories(ExtrasData.SymbolCategories, null, filters.Selected);
         }
 
         void RefreshActiveView(bool immediate)
