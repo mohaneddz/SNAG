@@ -253,7 +253,7 @@ namespace SmartClipboard
                 try
                 {
                     using (var k = Registry.CurrentUser.OpenSubKey(RunKey))
-                        return k != null && k.GetValue("SmartClipboard") != null;
+                        return k != null && (k.GetValue("SNAG") != null || k.GetValue("SmartClipboard") != null);
                 }
                 catch { return false; }
             }
@@ -263,8 +263,9 @@ namespace SmartClipboard
                 {
                     using (var k = Registry.CurrentUser.CreateSubKey(RunKey))
                     {
-                        if (value) k.SetValue("SmartClipboard", "\"" + Application.ExecutablePath + "\" --hidden");
-                        else k.DeleteValue("SmartClipboard", false);
+                        k.DeleteValue("SmartClipboard", false);
+                        if (value) k.SetValue("SNAG", "\"" + Application.ExecutablePath + "\" --hidden");
+                        else k.DeleteValue("SNAG", false);
                     }
                 }
                 catch { }
