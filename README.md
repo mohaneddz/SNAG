@@ -15,6 +15,7 @@ A fast, local-first Windows clipboard manager and creative picker that stays ope
 
 - **Replace Windows `Win+V` (with instant Revert)**: One-click option in **Settings → System & Privacy** to replace Windows' built-in `Win+V` clipboard using a low-level keyboard hook (no admin rights, no reboot, no Explorer restart) and revert back anytime.
 - **Animated 3D UI, drawn in code**: The tabs, blobs and spinning jack are solids shaded by a small software renderer, with no image assets or GPU. They tilt toward the pointer, squash when pressed and throw confetti when you copy. The clock stops when nothing moves, and hiding the window frees every rendered shape. Turn it off in **Settings → Appearance → Animations**; Windows' reduced-animation setting is respected too.
+- **Made for big windows too**: Enlarge it (or double-click the title bar) and cards flow into columns, search moves up beside the logo, and tabs, buttons, emojis and GIFs grow with the window. Arrow keys move through the grid.
 - **Quick controls**: `Ctrl+K` jumps to search, the star shows only pins or favorites, and clicking the item count changes the history limit.
 - **Click to copy, stays open**: Click any item in any tab to copy it. Prefer the old behavior? **Settings → Pasting → Clicking an item** can paste straight into the app you're typing in, or just select. Multi-select with `Ctrl`/`Shift` and paste in one go.
 - **6 Modes & a Type Filter**: Switch between **Clips**, **Emoji**, **Kaomoji**, **Symbols**, **GIFs**, and **Fancy Text** (`Ctrl+Tab`).
