@@ -34,6 +34,7 @@ namespace SmartClipboard
         // Runtime-only state
         public Bitmap Thumb;
         public bool ThumbRequested;
+        public bool HasThumb;             // stays set after the thumbnail is freed, so the card keeps its size
         public string Meta;
         public byte[] PngBytes;
         public Color Swatch;

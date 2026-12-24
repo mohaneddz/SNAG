@@ -60,14 +60,20 @@ namespace SmartClipboard
         bool loadingOnline, draggingThumb, zooming;
         int dragStartY, dragStartScroll, holdIndex = -1;
         readonly Timer holdTimer = new Timer { Interval = 210 };
-        string statusMsg = "";
+        string statusMsg = "", raisedHint;
 
         Rectangle btnAddR, btnFolderR, btnApiR;
 
         public static string LocalGifsDir { get { return Path.Combine(Program.DataDir, "gifs"); } }
         static string CacheDir { get { return Path.Combine(Path.GetTempPath(), "SmartClipboard", "gifs"); } }
         int TopBarHeight { get { return S(34); } }
-        int FooterHeight { get { return S(24); } }
+        
+        /// <summary>Status or usage line, shown by the footer.</summary>
+        public string Hint
+        {
+            get { return entries.Count == 0 ? "" : !string.IsNullOrEmpty(statusMsg) ? statusMsg : (ClickPastes ? "Click a GIF to paste" : "Click a GIF to copy") + "  \u00B7  Right-click for more"; }
+        }
+        public event Action HintChanged;
 
         public readonly Toast Toast;
         public int ItemCount { get { return entries.Count; } }
@@ -88,7 +94,7 @@ namespace SmartClipboard
                 if (any)
                 {
                     try { ImageAnimator.UpdateFrames(); } catch { }
-                    Invalidate(new Rectangle(0, TopBarHeight, Width, Math.Max(0, Height - TopBarHeight - FooterHeight)));
+                    Invalidate(new Rectangle(0, TopBarHeight, Width, Math.Max(0, Height - TopBarHeight)));
                 }
             };
             searchDebounce.Tick += (s, e) =>
@@ -546,7 +552,9 @@ namespace SmartClipboard
 
         void RecalcLayout()
         {
-            int barW = S(10);
+            if (Hint != raisedHint) { raisedHint = Hint; if (HintChanged != null) HintChanged(); }
+            int barW = S(6);
+            padX = S(14);
             int availW = Math.Max(S(120), Width - padX * 2 - barW);
             gap = S(8);
             cols = availW >= S(460) ? 3 : 2;
@@ -555,7 +563,7 @@ namespace SmartClipboard
 
             int rows = cols > 0 ? (entries.Count + cols - 1) / cols : 0;
             int contentH = S(8) + rows * (cellH + gap);
-            int viewH = Math.Max(1, Height - TopBarHeight - FooterHeight);
+            int viewH = Math.Max(1, Height - TopBarHeight);
             maxScroll = Math.Max(0, contentH - viewH);
             if (scrollY > maxScroll) scrollY = maxScroll;
             if (scrollY < 0) scrollY = 0;
@@ -577,7 +585,7 @@ namespace SmartClipboard
 
         int HitTest(Point pt)
         {
-            if (pt.Y < TopBarHeight || pt.Y >= Height - FooterHeight) return -1;
+            if (pt.Y < TopBarHeight || pt.Y >= Height) return -1;
             int x = pt.X - padX;
             int y = pt.Y - TopBarHeight - S(4) + scrollY;
             if (x < 0 || y < 0) return -1;
@@ -599,12 +607,12 @@ namespace SmartClipboard
 
         Rectangle ThumbRect()
         {
-            int viewH = Math.Max(1, Height - TopBarHeight - FooterHeight);
+            int viewH = Math.Max(1, Height - TopBarHeight);
             if (maxScroll <= 0) return Rectangle.Empty;
             int totalH = viewH + maxScroll;
             int th = Math.Max(S(26), (int)((long)viewH * viewH / totalH));
             int ty = TopBarHeight + (int)((long)scrollY * (viewH - th) / maxScroll);
-            return new Rectangle(Width - S(7), ty + S(2), S(4), Math.Max(S(16), th - S(4)));
+            return new Rectangle(Width - S(10), ty + S(2), S(4), Math.Max(S(16), th - S(4)));
         }
 
         protected override void OnResize(EventArgs e)
@@ -626,7 +634,7 @@ namespace SmartClipboard
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            if (e.Button == MouseButtons.Left && maxScroll > 0 && e.X >= Width - S(14) && e.Y >= TopBarHeight)
+            if (e.Button == MouseButtons.Left && maxScroll > 0 && e.X >= Width - S(16) && e.Y >= TopBarHeight)
             {
                 draggingThumb = true;
                 dragStartY = e.Y;
@@ -652,7 +660,7 @@ namespace SmartClipboard
             base.OnMouseMove(e);
             if (draggingThumb)
             {
-                int viewH = Math.Max(1, Height - TopBarHeight - FooterHeight);
+                int viewH = Math.Max(1, Height - TopBarHeight);
                 Rectangle tr = ThumbRect();
                 int track = Math.Max(1, viewH - tr.Height);
                 scrollY = Math.Max(0, Math.Min(maxScroll, dragStartScroll + (int)((long)(e.Y - dragStartY) * maxScroll / track)));
@@ -720,9 +728,10 @@ namespace SmartClipboard
         void DrawActionBtn(Graphics g, Rectangle r, string text, bool hovered, bool primary)
         {
             Theme t = Theme.Current;
-            Color fill = primary ? (hovered ? Theme.Blend(t.Accent, t.Text, 0.12f) : t.Accent) : (hovered ? t.SurfaceHover : t.Surface);
-            Gfx.FillRound(g, fill, r, t.SmallRadius);
-            TextRenderer.DrawText(g, text, Fonts.UiTab, r, primary ? t.AccentText : t.Text, Gfx.Center);
+            Color fill = primary ? (hovered ? Theme.Blend(t.Bright, Color.White, 0.2f) : t.Bright) : (hovered ? t.SurfaceHover : t.Surface);
+            Gfx.FillRound(g, fill, r, r.Height / 2);
+            if (!primary) Gfx.DrawRound(g, hovered ? t.Accent : t.Border, r, r.Height / 2, 1.2f * Theme.Scale);
+            TextRenderer.DrawText(g, text, Fonts.UiTab, r, primary ? t.Ink : t.Text, Gfx.Center);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -734,7 +743,7 @@ namespace SmartClipboard
 
             // Top action strip (painted after scroll area or clipped cleanly)
             int viewTop = TopBarHeight;
-            int viewH = Math.Max(0, Height - viewTop - FooterHeight);
+            int viewH = Math.Max(0, Height - viewTop);
 
             if (entries.Count == 0)
             {
@@ -754,17 +763,17 @@ namespace SmartClipboard
                     bool hov = i == hoverIndex;
                     GifEntry ge = entries[i];
 
-                    Gfx.FillRound(g, t.Surface, r, t.SmallRadius);
+                    Gfx.FillRound(g, t.Surface, r, S(13));
                     if (ge.PreviewImage != null)
                     {
-                        try { Gfx.DrawImage(g, ge.PreviewImage, r, t.SmallRadius, true, null); } catch { }
+                        try { Gfx.DrawImage(g, ge.PreviewImage, r, S(13), true, null); } catch { }
                     }
                     else
                     {
                         TextRenderer.DrawText(g, ge.Loading ? "Loading…" : "GIF", Fonts.UiSmall, r, t.SubText, Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
                     }
-                    if (hov) Gfx.DrawRound(g, t.Accent, r, t.SmallRadius, 2f * Theme.Scale);
-                    else if (t.ShowCardBorders) Gfx.DrawRound(g, t.Border, r, t.SmallRadius, 1f);
+                    if (hov) Gfx.DrawRound(g, t.Accent, r, S(13), 3f * Theme.Scale);
+                    else if (t.ShowCardBorders) Gfx.DrawRound(g, t.Border, r, S(13), 1f);
 
                     if (ge.IsLocal)
                     {
@@ -792,11 +801,7 @@ namespace SmartClipboard
             bool hasKey = !string.IsNullOrWhiteSpace(settings.GifApiKey);
             DrawActionBtn(g, btnApiR, hasKey ? (settings.GifProvider + " API") : "Set GIF API", hoverBtn == 2, !hasKey);
 
-            // Footer hint
-            int fy = Height - FooterHeight;
-            string foot = !string.IsNullOrEmpty(statusMsg) ? statusMsg : (ClickPastes ? "Click a GIF to paste" : "Click a GIF to copy") + "  ·  Right-click for URL or save";
-            TextRenderer.DrawText(g, foot, Fonts.UiSmall, new Rectangle(S(10), fy, Math.Max(0, Width - S(20)), FooterHeight), t.SubText, Gfx.Line);
-            Toast.Paint(g, t, FooterHeight);
+            Toast.Paint(g, t, 0);
         }
 
         protected override void Dispose(bool disposing)

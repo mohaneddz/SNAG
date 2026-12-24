@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 
 namespace SmartClipboard
@@ -9,7 +10,7 @@ namespace SmartClipboard
     /// Scrollable owner-drawn picker for Emojis (full Windows color via Direct2D/DirectWrite),
     /// Kaomojis, Symbols, and Fancy Text, with top category tabs and section separator headers.
     /// </summary>
-    internal class ExtrasPanel : FlatControl
+    internal class ExtrasPanel : FlatControl, IAnimated
     {
         public event Action<ExtraItem> ItemClicked;
         public event Action<ExtraItem> ItemPasteRequested;
@@ -48,10 +49,18 @@ namespace SmartClipboard
         bool HasTabs { get { return tabLabels != null && tabLabels.Length > 0 && mode != AppMode.Fancy; } }
         int TabBarHeight { get { return HasTabs ? S(34) : 0; } }
         int SectionHeaderHeight { get { return S(26); } }
-        int PreviewBarHeight { get { return S(28); } }
+
+        /// <summary>One-line description of what is under the pointer, shown by the footer.</summary>
+        public string Hint { get; private set; }
+        public event Action HintChanged;
+
+        readonly Confetti confetti = new Confetti();
+        readonly Spring grow = new Spring(0, 420f, 14f), enter = new Spring(0, 170f, 17f);
 
         public ExtrasPanel()
         {
+            Hint = "";
+            Motion.Add(this);
             Cursor = Cursors.Hand;
             Toast = new Toast(this);
             ColorEmoji.FlagLoaded += OnFlagLoaded;
@@ -65,6 +74,29 @@ namespace SmartClipboard
                     if (ZoomChanged != null) ZoomChanged(items[holdIndex], RectangleToScreen(CellRectForIndex(holdIndex)));
                 }
             };
+        }
+
+        public bool Step(float dt)
+        {
+            if (!(confetti.Step(dt) | grow.Step(dt) | enter.Step(dt))) return false;
+            Invalidate();
+            return true;
+        }
+
+        public void ReleaseGraphics() { confetti.Clear(); enter.Snap(0); grow.Snap(0); hoverIndex = -1; }
+
+        public void PlayEntrance()
+        {
+            if (!Motion.Running || !Motion.Enabled) return;
+            enter.Value = 1;
+            Motion.Wake();
+        }
+
+        void HoverStarted()
+        {
+            grow.Value = 0;
+            grow.Target = hoverIndex >= 0 ? 1 : 0;
+            Motion.Wake();
         }
 
         Rectangle CellRectForIndex(int index)
@@ -129,6 +161,7 @@ namespace SmartClipboard
             scrollY = 0;
             hoverIndex = -1;
             RecalcLayout();
+            UpdateHint();
             Invalidate();
         }
 
@@ -184,9 +217,10 @@ namespace SmartClipboard
 
         void RecalcLayout()
         {
+            padX = S(14);
             MeasureTabs();
 
-            int barW = S(10);
+            int barW = S(6);
             int availW = Math.Max(S(100), Width - padX * 2 - barW);
             gap = S(4);
 
@@ -250,7 +284,7 @@ namespace SmartClipboard
             }
 
             int contentH = y + padY;
-            int viewH = Math.Max(1, Height - TabBarHeight - PreviewBarHeight);
+            int viewH = Math.Max(1, Height - TabBarHeight);
             maxScroll = Math.Max(0, contentH - viewH);
             if (scrollY > maxScroll) scrollY = maxScroll;
             if (scrollY < 0) scrollY = 0;
@@ -277,7 +311,7 @@ namespace SmartClipboard
         int HitTestCell(Point pt)
         {
             int viewTop = TabBarHeight;
-            int viewBottom = Height - PreviewBarHeight;
+            int viewBottom = Height;
             if (pt.Y < viewTop || pt.Y >= viewBottom) return -1;
 
             int contentY = pt.Y - viewTop + scrollY;
@@ -309,12 +343,12 @@ namespace SmartClipboard
         Rectangle ThumbRect()
         {
             int viewTop = TabBarHeight;
-            int viewH = Math.Max(1, Height - viewTop - PreviewBarHeight);
+            int viewH = Math.Max(1, Height - viewTop);
             if (maxScroll <= 0) return Rectangle.Empty;
             int totalH = viewH + maxScroll;
             int th = Math.Max(S(26), (int)((long)viewH * viewH / totalH));
             int ty = viewTop + (int)((long)scrollY * (viewH - th) / maxScroll);
-            return new Rectangle(Width - S(7), ty + S(2), S(4), Math.Max(S(16), th - S(4)));
+            return new Rectangle(Width - S(10), ty + S(2), S(4), Math.Max(S(16), th - S(4)));
         }
 
         protected override void OnResize(EventArgs e)
@@ -342,6 +376,7 @@ namespace SmartClipboard
             {
                 scrollY = next;
                 hoverIndex = HitTestCell(pt);
+                UpdateHint();
                 Invalidate();
             }
         }
@@ -349,7 +384,7 @@ namespace SmartClipboard
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            if (e.Button == MouseButtons.Left && maxScroll > 0 && e.X >= Width - S(14) && e.Y >= TabBarHeight)
+            if (e.Button == MouseButtons.Left && maxScroll > 0 && e.X >= Width - S(16) && e.Y >= TabBarHeight)
             {
                 draggingThumb = true;
                 dragStartY = e.Y;
@@ -375,7 +410,7 @@ namespace SmartClipboard
             base.OnMouseMove(e);
             if (draggingThumb)
             {
-                int viewH = Math.Max(1, Height - TabBarHeight - PreviewBarHeight);
+                int viewH = Math.Max(1, Height - TabBarHeight);
                 Rectangle tr = ThumbRect();
                 int track = Math.Max(1, viewH - tr.Height);
                 int dy = e.Y - dragStartY;
@@ -400,8 +435,11 @@ namespace SmartClipboard
             Cursor = (ht >= 0 || hc >= 0) ? Cursors.Hand : Cursors.Default;
             if (ht != hoverTab || hc != hoverIndex)
             {
+                bool cellChanged = hc != hoverIndex;
                 hoverTab = ht;
                 hoverIndex = hc;
+                if (cellChanged) HoverStarted();
+                UpdateHint();
                 Invalidate();
             }
         }
@@ -437,6 +475,8 @@ namespace SmartClipboard
             ExtraItem it = items[idx];
             if (e.Button == MouseButtons.Left)
             {
+                confetti.Throw(e.X, e.Y, 14);
+                grow.Velocity = 8f;
                 if (ItemClicked != null) ItemClicked(it);
             }
             else if (e.Button == MouseButtons.Middle)
@@ -494,7 +534,7 @@ namespace SmartClipboard
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
-            if (hoverTab != -1 || hoverIndex != -1) { hoverTab = -1; hoverIndex = -1; Invalidate(); }
+            if (hoverTab != -1 || hoverIndex != -1) { hoverTab = -1; hoverIndex = -1; UpdateHint(); Invalidate(); }
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -506,7 +546,7 @@ namespace SmartClipboard
 
             // 1. Scrollable content area with section separators (painted BEFORE top/bottom bars so GDI text can never bleed over chrome)
             int viewTop = TabBarHeight;
-            int viewH = Math.Max(0, Height - viewTop - PreviewBarHeight);
+            int viewH = Math.Max(0, Height - viewTop);
 
             if (items.Count == 0)
             {
@@ -523,6 +563,7 @@ namespace SmartClipboard
                 int strideX = cellW + gap;
                 int strideY = cellH + gap;
                 int emojiFontPx = S(22);
+                Rectangle hovered = Rectangle.Empty;
 
                 for (int s = 0; s < sections.Count; s++)
                 {
@@ -554,13 +595,15 @@ namespace SmartClipboard
                             int off = r * cols + c;
                             if (off >= sec.Count) break;
                             int idx = sec.StartIndex + off;
-                            var rect = new Rectangle(padX + c * strideX, cellY, cellW, cellH);
+                            int rise = enter.Value == 0 ? 0 : (int)(enter.Value * (S(60) + (r - localFirstRow) * S(26) + c * S(10)));
+                            var rect = new Rectangle(padX + c * strideX, cellY + rise, cellW, cellH);
                             bool hov = idx == hoverIndex;
+                            if (hov) hovered = rect;
                             ExtraItem it = items[idx];
 
                             bool bare = mode == AppMode.Emoji || mode == AppMode.Symbols; // glyph grids sit straight on the window
-                            if (hov || !bare) Gfx.FillRound(g, hov ? t.SurfaceHover : t.Surface, rect, t.SmallRadius);
-                            if (t.ShowCardBorders) Gfx.DrawRound(g, t.Border, rect, t.SmallRadius, 1f);
+                            if (!bare) Gfx.FillRound(g, t.Surface, rect, S(13));
+                            if (!bare || t.ShowCardBorders) Gfx.DrawRound(g, t.Border, rect, S(13), 1.2f * Theme.Scale);
 
                             if (mode == AppMode.Emoji)
                             {
@@ -577,25 +620,22 @@ namespace SmartClipboard
                                 TextRenderer.DrawText(g, it.Value, Fonts.Ui, padR, t.Text, Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
                             }
                             else // Fancy
-                            {
-                                var labelR = new Rectangle(rect.X + S(10), rect.Y + S(5), rect.Width - S(28), S(16));
-                                var valR = new Rectangle(rect.X + S(10), rect.Y + S(21), rect.Width - S(20), rect.Height - S(25));
-                                TextRenderer.DrawText(g, it.Name, Fonts.UiSmall, labelR, hov ? t.Accent : t.SubText, Gfx.Line | TextFormatFlags.PreserveGraphicsClipping);
-                                TextRenderer.DrawText(g, it.Value, Fonts.UiSemi, valR, t.Text, Gfx.Line | TextFormatFlags.PreserveGraphicsClipping);
-                            }
+                                PaintFancy(g, it, rect, t.SubText, t.Text);
 
                             if (ExtrasData.IsFavorite(CurrentKindKey(), FavKey(it)))
                             {
                                 int sz = S(10);
                                 var sr = new Rectangle(rect.Right - sz - S(3), rect.Y + S(2), sz, sz);
-                                TextRenderer.DrawText(g, "★", Fonts.UiSmall, sr, t.Accent, Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
+                                TextRenderer.DrawText(g, "★", Fonts.UiSmall, sr, t.Bright, Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
                             }
                         }
                     }
                 }
 
+                if (!hovered.IsEmpty) PaintHovered(g, t, hovered);
+
                 Rectangle tr = ThumbRect();
-                if (!tr.IsEmpty) Gfx.FillRound(g, draggingThumb ? t.Accent : t.Track, tr, S(2));
+                if (!tr.IsEmpty) Gfx.FillRound(g, draggingThumb ? t.Bright : Theme.Blend(t.Track, t.Bright, 0.5f), tr, S(2));
                 g.Restore(clipState);
             }
 
@@ -615,64 +655,75 @@ namespace SmartClipboard
 
                     bool sel = i == activeTab;
                     bool hov = i == hoverTab;
-                    if (sel) Gfx.FillRound(g, t.SurfaceSel, r, t.SmallRadius);
-                    else if (hov) Gfx.FillRound(g, t.Surface, r, t.SmallRadius);
+                    if (sel) Gfx.FillRound(g, t.Bright, r, r.Height / 2);
+                    else if (hov) Gfx.FillRound(g, t.Surface, r, r.Height / 2);
 
                     if (isEmojiTabs)
                     {
-                        Gfx.Glyph(g, tabIcons[i], Fonts.Icon, sel ? t.Accent : (hov ? t.Text : t.SubText), r);
+                        Gfx.Glyph(g, tabIcons[i], Fonts.Icon, sel ? t.Ink : (hov ? t.Text : t.SubText), r);
                     }
                     else
                     {
-                        TextRenderer.DrawText(g, tabLabels[i], Fonts.UiTab, r, sel ? t.Text : (hov ? t.Text : t.SubText), Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
+                        TextRenderer.DrawText(g, tabLabels[i], Fonts.UiTab, r, sel ? t.Ink : (hov ? t.Text : t.SubText), Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
                     }
                 }
                 g.Restore(tabClip);
             }
 
-            // 3. Bottom hover / hint strip (with full-color preview icon when hovering an emoji or tab!)
-            int barY = Height - PreviewBarHeight;
-            var barR = new Rectangle(0, barY, Width, PreviewBarHeight);
-            using (var b = new SolidBrush(t.Bg)) g.FillRectangle(b, barR);
-            using (var p = new Pen(t.Border)) g.DrawLine(p, padX, barY, Width - padX, barY);
+            confetti.Paint(g, t);
+            Toast.Paint(g, t, 0);
+        }
 
-            int textX = S(10);
+        void UpdateHint()
+        {
             string hint;
-            if (hoverTab >= 0 && hoverTab < tabLabels.Length)
-            {
-                if (mode == AppMode.Emoji && tabIcons != null && hoverTab < tabIcons.Length)
-                {
-                    Gfx.Glyph(g, tabIcons[hoverTab], Fonts.IconSmall, t.SubText, new Rectangle(textX, barY, S(20), PreviewBarHeight));
-                    textX += S(22);
-                }
-                hint = tabLabels[hoverTab];
-            }
+            if (hoverTab >= 0 && hoverTab < tabLabels.Length) hint = tabLabels[hoverTab];
             else if (hoverIndex >= 0 && hoverIndex < items.Count)
             {
                 ExtraItem hi = items[hoverIndex];
-                if (mode == AppMode.Emoji)
-                {
-                    if (ColorEmoji.Draw(g, hi.Value, new Rectangle(textX, barY + S(2), S(24), PreviewBarHeight - S(4)), S(15), t.Text))
-                        textX += S(28);
-                    hint = hi.Name + "  (" + hi.Category + ")";
-                }
-                else if (mode == AppMode.Fancy)
-                {
-                    hint = hi.Name + "  ·  " + ClickHint + "  ·  Right-click for menu";
-                }
-                else
-                {
-                    hint = hi.Value + "   " + hi.Name + "  (" + hi.Category + ")";
-                }
+                hint = mode == AppMode.Fancy ? hi.Name : hi.Name + "  (" + hi.Category + ")";
             }
-            else
+            else hint = ClickHint + "  \u00B7  Right-click for menu";
+            if (hint == Hint) return;
+            Hint = hint;
+            if (HintChanged != null) HintChanged();
+        }
+
+        /// <summary>The hovered cell drawn over its neighbors, blown up by the spring.</summary>
+        void PaintHovered(Graphics g, Theme t, Rectangle cell)
+        {
+            ExtraItem it = items[hoverIndex];
+            bool wide = mode == AppMode.Kaomoji || mode == AppMode.Fancy;
+            float lift = Math.Max(0f, grow.Value), scale = 1f + lift * (wide ? 0.05f : 0.24f);
+            GraphicsState state = g.Save();
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TranslateTransform(cell.X + cell.Width / 2f, cell.Y + cell.Height / 2f);
+            g.ScaleTransform(scale, scale);
+            if (!wide) g.RotateTransform((1f - lift) * -14f);
+            var r = new RectangleF(-cell.Width / 2f, -cell.Height / 2f, cell.Width, cell.Height);
+            using (var path = Gfx.Round(r, S(13)))
+            using (var b = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, r.Height + 2), Theme.Blend(t.Bright, Color.White, 0.25f), t.Bright, 90f))
             {
-                hint = mode == AppMode.Fancy
-                    ? "Type to stylize  ·  " + ClickHint + "  ·  Right-click for menu"
-                    : items.Count + " items  ·  " + ClickHint + "  ·  Right-click for menu";
+                Gfx.Halo(g, path, t.Bright, S(5), 0.8f);
+                g.FillPath(b, path);
             }
-            TextRenderer.DrawText(g, hint, Fonts.UiSmall, new Rectangle(textX, barY, Math.Max(0, Width - textX - S(10)), PreviewBarHeight), t.SubText, Gfx.Line);
-            Toast.Paint(g, t, PreviewBarHeight);
+            if (mode == AppMode.Emoji)
+            {
+                if (!ColorEmoji.Draw(g, it.Value, Rectangle.Round(r), S(22), t.Ink)) Gfx.FreeText(g, it.Value, Fonts.EmojiFont, t.Ink, 0, 0);
+            }
+            else if (mode == AppMode.Symbols) Gfx.FreeText(g, it.Value, Fonts.SymbolFont, t.Ink, 0, 0);
+            g.Restore(state);
+            if (!wide) return;
+            if (mode == AppMode.Kaomoji) TextRenderer.DrawText(g, it.Value, Fonts.Ui, cell, t.Ink, Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
+            else PaintFancy(g, it, cell, t.Ink, t.Ink);
+        }
+
+        static void PaintFancy(Graphics g, ExtraItem it, Rectangle rect, Color label, Color value)
+        {
+            var labelR = new Rectangle(rect.X + S(14), rect.Y + S(6), rect.Width - S(34), S(16));
+            var valR = new Rectangle(rect.X + S(14), rect.Y + S(22), rect.Width - S(28), rect.Height - S(27));
+            TextRenderer.DrawText(g, it.Name, Fonts.UiSmall, labelR, label, Gfx.Line | TextFormatFlags.PreserveGraphicsClipping);
+            TextRenderer.DrawText(g, it.Value, Fonts.UiSemi, valR, value, Gfx.Line | TextFormatFlags.PreserveGraphicsClipping);
         }
     }
 }
