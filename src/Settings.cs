@@ -16,6 +16,7 @@ namespace SmartClipboard
     internal enum FontScale { Small, Normal, Large }
     internal enum PathFormat { Standard, Quoted, ForwardSlashes }
     internal enum SortMode { Recent, MostUsed }
+    internal enum ClickAction { Copy, Paste, Select }
 
     /// <summary>User preferences, persisted as a simple key=value file in the data folder.</summary>
     internal class AppSettings
@@ -29,9 +30,9 @@ namespace SmartClipboard
         public CardDensity Density = CardDensity.Comfortable;
         public CornerStyle CornerStyle = CornerStyle.Rounded;
         public FontScale FontScale = FontScale.Normal;
-        public bool ShowTypeStripe = true;
-        public bool ShowCardBorders = true;
-        public bool ShowBadges = true;
+        public bool ShowTypeStripe = false;
+        public bool ShowCardBorders = false;
+        public bool ShowBadges = false;
         public bool ShowMetadata = true;
 
         // Global shortcut that opens the window
@@ -40,7 +41,7 @@ namespace SmartClipboard
         public string HotkeyKey = "V";
 
         // Pasting & Paths
-        public bool ClickToPaste = true;
+        public ClickAction ClickAction = ClickAction.Copy;
         public bool HideAfterPaste = false;
         public bool MovePastedToTop = false;
         public bool KeepFormatting = true;
@@ -70,7 +71,10 @@ namespace SmartClipboard
 
         // State
         public bool FirstRun = true;
+        public int LookVersion = CurrentLook;
         public Rectangle Bounds = Rectangle.Empty;
+
+        const int CurrentLook = 2;
 
         public static readonly string[] SeparatorNames = { "NewLine", "BlankLine", "Space", "Comma", "Tab", "None", "Custom" };
         public static readonly string[] SeparatorLabels = { "New line", "Blank line", "Space", "Comma", "Tab", "Nothing", "Custom…" };
@@ -137,6 +141,7 @@ namespace SmartClipboard
             try
             {
                 if (!File.Exists(FilePath)) return s;
+                s.LookVersion = 1;
                 foreach (string line in File.ReadAllLines(FilePath, Encoding.UTF8))
                 {
                     int eq = line.IndexOf('=');
@@ -148,12 +153,24 @@ namespace SmartClipboard
                         if (val.Trim().Equals("true", StringComparison.OrdinalIgnoreCase)) s.Density = CardDensity.Compact;
                         continue;
                     }
+                    if (key == "ClickToPaste")
+                    {
+                        // Older versions pasted by default, so only an explicit "select" choice carries over.
+                        if (val.Trim().Equals("false", StringComparison.OrdinalIgnoreCase)) s.ClickAction = ClickAction.Select;
+                        continue;
+                    }
                     FieldInfo f = typeof(AppSettings).GetField(key, BindingFlags.Public | BindingFlags.Instance);
                     if (f == null) continue;
                     try { f.SetValue(s, Parse(f.FieldType, val)); } catch { }
                 }
             }
             catch { }
+            if (s.LookVersion < CurrentLook)
+            {
+                // Move existing installs to the flat look once; each detail can still be switched back on.
+                s.ShowTypeStripe = s.ShowCardBorders = s.ShowBadges = false;
+                s.LookVersion = CurrentLook;
+            }
             return s;
         }
 

@@ -15,8 +15,8 @@ using Timer = System.Windows.Forms.Timer;
 namespace SmartClipboard
 {
     /// <summary>
-    /// The clipboard window. By default it never takes focus (WS_EX_NOACTIVATE), so clicking an item pastes
-    /// straight into the app you were typing in and the window stays open. It switches to "keyboard mode"
+    /// The clipboard window. Clicking an item copies it (or pastes, if set that way). By default the window never
+    /// takes focus (WS_EX_NOACTIVATE), so the app you were typing in stays active and the window stays open. It switches to "keyboard mode"
     /// (focusable) when opened with the hotkey, when you click the search box, or when you start a
     /// Ctrl/Shift multi-selection; pasting then hands focus back to the previous app first.
     /// </summary>
@@ -61,7 +61,7 @@ namespace SmartClipboard
         const int HotkeyId = 1;
 
         static int S(int v) { return Theme.S(v); }
-        int HeaderHeight { get { return S(50); } }
+        int HeaderHeight { get { return S(46); } }
 
         public MainForm(bool hidden, bool openSettingsOnStart)
         {
@@ -98,6 +98,7 @@ namespace SmartClipboard
             btnTop = HeaderButton(Glyphs.Pin, "Keep on top", () => { settings.TopMost = !settings.TopMost; settings.Save(); ApplySettings(); });
             btnSettings = HeaderButton(Glyphs.Settings, "Settings (Ctrl+,)", OpenSettings);
             btnClose = HeaderButton(Glyphs.Close, "Hide (Esc / " + settings.HotkeyText + ")", HideWindow);
+            btnClose.GlyphFont = Fonts.IconSmall;
             preview = new PreviewForm(worker);
             zoomPopup = new ZoomPopup();
 
@@ -105,6 +106,7 @@ namespace SmartClipboard
             modeBar.Changed += OnModeChanged;
             search.Box.TextChanged += (s, e) => RefreshActiveView(false);
             filters.Changed += () => { modeFilters[(int)modeBar.Selected] = filters.Selected; SyncExtrasTabs(); RefreshActiveView(true); };
+            extrasPanel.ItemClicked += it => { if (settings.ClickAction == ClickAction.Paste) OnExtraPaste(it); else OnExtraCopy(it); };
             extrasPanel.ItemPasteRequested += OnExtraPaste;
             extrasPanel.ItemCopyRequested += OnExtraCopy;
             extrasPanel.ItemFavoriteToggled += OnExtraFavorite;
@@ -118,12 +120,14 @@ namespace SmartClipboard
                 RefreshActiveView(true);
             };
             gifPanel.PasteFileRequested += PasteGifFile;
+            gifPanel.CopyFileRequested += CopyGifFile;
             gifPanel.PasteUrlRequested += PasteText;
             gifPanel.CopyUrlRequested += url => CopyTextValue(url, "Copied GIF URL");
             gifPanel.OpenSettingsRequested += OpenSettings;
             gifPanel.ToastRequested += msg => ShowToast(msg);
             gifPanel.ZoomChanged += (ge, rect) => { if (ge == null) zoomPopup.HideZoom(); else zoomPopup.ShowGif(ge, rect, Bounds); };
             list.PasteRequested += PasteItems;
+            list.ItemClicked += CopyClicked;
             list.ContextRequested += ShowItemMenu;
             list.CopyRequested += it => CopyItemOrPath(new List<ClipItem> { it });
             list.PinToggled += it => TogglePin(new List<ClipItem> { it });
@@ -140,7 +144,9 @@ namespace SmartClipboard
             bottom.ResumeClicked += TogglePause;
             bottom.SortClicked += ToggleSort;
             bottom.LimitClicked += ShowLimitMenu;
-            Controls.AddRange(new Control[] { modeBar, search, filters, list, extrasPanel, gifPanel, bottom });
+            list.SectionOf = SectionTitle;
+            // The filter sits inside the search field, so it has to come first in z-order.
+            Controls.AddRange(new Control[] { modeBar, filters, search, list, extrasPanel, gifPanel, bottom });
 
             // Tray icon
             var menu = new ContextMenuStrip { Font = Fonts.Ui };
@@ -577,7 +583,8 @@ namespace SmartClipboard
             TopMost = settings.TopMost;
             double op = Math.Max(60, Math.Min(100, settings.Opacity)) / 100.0;
             if (Math.Abs(Opacity - op) > 0.001) Opacity = op;
-            list.ClickToPaste = settings.ClickToPaste;
+            list.ClickAction = settings.ClickAction;
+            extrasPanel.ClickPastes = settings.ClickAction == ClickAction.Paste;
             list.Density = settings.Density;
             foreach (var b in new[] { btnAdd, btnTop, btnSettings, btnClose }) b.BgOverride = Theme.Current.HeaderBg;
             search.ApplyTheme();
@@ -652,7 +659,9 @@ namespace SmartClipboard
 
         void ShowToast(string message, bool success = true)
         {
-            if (settings.ShowToast) list.ShowToast(message, success);
+            if (!settings.ShowToast) return;
+            Toast toast = extrasPanel.Visible ? extrasPanel.Toast : gifPanel.Visible ? gifPanel.Toast : list.Toast;
+            toast.Show(message, success);
         }
 
         void OpenSettings()
@@ -676,23 +685,18 @@ namespace SmartClipboard
             btnSettings.SetBounds(btnClose.Left - bs - S(2), by, bs, bs);
             btnTop.SetBounds(btnSettings.Left - bs - S(2), by, bs, bs);
             btnAdd.SetBounds(btnTop.Left - bs - S(2), by, bs, bs);
-            modeBar.SetBounds(m, hh + S(8), w - m * 2, S(32));
-            int rowY = modeBar.Bottom + S(8);
+            search.SetBounds(m, hh, w - m * 2, S(40));
             bool showFilter = modeBar.Selected != AppMode.Fancy;
-            if (showFilter)
-            {
-                int fw = Math.Min(S(122), Math.Max(S(96), (w - m * 2) / 3));
-                search.SetBounds(m, rowY, Math.Max(S(100), w - m * 2 - fw - S(6)), S(36));
-                filters.SetBounds(search.Right + S(6), rowY, fw, S(36));
-            }
-            else
-            {
-                search.SetBounds(m, rowY, w - m * 2, S(36));
-            }
-            int bh = S(46);
-            bottom.SetBounds(0, h - bh, w, bh);
-            int contentTop = search.Bottom + S(8);
-            var contentRect = new Rectangle(edge, contentTop, w - edge * 2, Math.Max(0, bottom.Top - contentTop));
+            int fw = S(104), fp = S(6);
+            if (showFilter) filters.SetBounds(search.Right - fw - fp, search.Top + fp, fw, search.Height - fp * 2);
+            search.RightInset = showFilter ? fw + S(4) : 0;
+            modeBar.SetBounds(m, search.Bottom + S(8), w - m * 2, S(30));
+            // A thin strip stays free at the bottom and sides so the window edge can still be grabbed to resize.
+            int bh = S(38);
+            bottom.SetBounds(edge, h - bh - edge, w - edge * 2, bh);
+            int contentTop = modeBar.Bottom + S(6);
+            int contentBottom = modeBar.Selected == AppMode.Clipboard ? bottom.Top : h - edge;
+            var contentRect = new Rectangle(edge, contentTop, w - edge * 2, Math.Max(0, contentBottom - contentTop));
             list.Bounds = contentRect;
             extrasPanel.Bounds = contentRect;
             gifPanel.Bounds = contentRect;
@@ -704,8 +708,6 @@ namespace SmartClipboard
             Graphics g = e.Graphics;
             g.Clear(t.Bg);
             int hh = HeaderHeight, ic = S(22);
-            using (var hb = new SolidBrush(t.HeaderBg)) g.FillRectangle(hb, 0, 0, Width, hh);
-            using (var hp = new Pen(t.Border)) g.DrawLine(hp, 0, hh - 1, Width, hh - 1);
             if (iconHover) Gfx.FillRound(g, t.SurfaceHover, IconHitRect, t.SmallRadius);
             Color logoPrimary = settings.Paused ? t.SubText : t.Text;
             Color logoAccent = settings.Paused ? Color.FromArgb(120, t.SubText) : t.Accent;
@@ -724,7 +726,7 @@ namespace SmartClipboard
             if (zoomPopup != null) zoomPopup.HideZoom();
             hoverTimer.Stop();
             AppMode m = modeBar.Selected;
-            list.Visible = m == AppMode.Clipboard;
+            list.Visible = bottom.Visible = m == AppMode.Clipboard;
             extrasPanel.Visible = m == AppMode.Emoji || m == AppMode.Kaomoji || m == AppMode.Symbols || m == AppMode.Fancy;
             gifPanel.Visible = m == AppMode.Gifs;
             gifPanel.SetActive(m == AppMode.Gifs);
@@ -736,7 +738,7 @@ namespace SmartClipboard
                     filters.Visible = true;
                     filters.CountProvider = idx => items.Count(it => MatchesFilter(it, idx));
                     filters.SetOptions(FilterSelector.ClipLabels, FilterSelector.ClipGlyphs, saved);
-                    search.SetPlaceholder("Search clipboard, apps, or labels…");
+                    search.SetPlaceholder("Search clips…");
                     tips.SetToolTip(btnAdd, "New snippet (Ctrl+N)");
                     break;
                 case AppMode.Emoji:
@@ -898,6 +900,12 @@ namespace SmartClipboard
             if (d != null) RunPaste(new List<DataObject> { d });
         }
 
+        void CopyGifFile(string path)
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
+            if (SetClipboard(ClipData.FileData(new[] { path }))) ShowToast("Copied GIF");
+        }
+
         void RefreshView()
         {
             if (search == null) return;
@@ -913,6 +921,14 @@ namespace SmartClipboard
             list.EmptyHint = !filtered ? "Copy some text, a screenshot or a few files — they'll show up here." : "Try another search or filter.";
             list.SetItems(view);
             UpdateBottom();
+        }
+
+        string SectionTitle(ClipItem it)
+        {
+            if (it.Pinned && settings.PinnedOnTop) return ClipList.PinnedSection;
+            if (settings.SortBy == SortMode.MostUsed) return "Most used";
+            int days = (DateTime.Today - it.Time.Date).Days;
+            return days <= 0 ? "Today" : days == 1 ? "Yesterday" : days < 7 ? "Last 7 days" : "Older";
         }
 
         static bool MatchesFilter(ClipItem it, int f)
@@ -1176,6 +1192,8 @@ namespace SmartClipboard
 
         void PasteTick(object sender, EventArgs e)
         {
+            // The previous app can take a moment to come back to the front; until then Ctrl+V would hit our search box.
+            if (IsOurs(Native.GetForegroundWindow()) && unchecked(Environment.TickCount - pasteWaitStart) < 600) return;
             // Wait (briefly) until the user lets go of Shift/Ctrl/Alt so they don't mix into our Ctrl+V.
             if (Native.ModifiersDown() && unchecked(Environment.TickCount - pasteWaitStart) < 1500) return;
             PasteNext();
@@ -1188,6 +1206,12 @@ namespace SmartClipboard
         {
             if (pasteQueue.Count == 0) return;
             if (!SetClipboard(pasteQueue.Dequeue())) { pasteQueue.Clear(); return; }
+            if (IsOurs(Native.GetForegroundWindow()))
+            {
+                pasteQueue.Clear();
+                ShowToast("Copied. Click into an app to paste it");
+                return;
+            }
             Native.SendCtrlV();
         }
 
@@ -1196,6 +1220,13 @@ namespace SmartClipboard
             if (d == null) return false;
             try { Clipboard.SetDataObject(d, true, 6, 40); return true; }
             catch { return false; }
+        }
+
+        void CopyClicked(ClipItem it)
+        {
+            it.Uses++;
+            ScheduleSave();
+            CopyOnly(new List<ClipItem> { it });
         }
 
         void CopyOnly(List<ClipItem> targets, bool forceFiles = false)
@@ -1214,7 +1245,14 @@ namespace SmartClipboard
                 steps = ClipData.BuildPasteSteps(ordered, false, settings);
             }
             if (steps.Count > 0 && SetClipboard(steps[0]))
-                ShowToast(ordered.Count == 1 ? "Copied to clipboard" : "Copied " + ordered.Count + " items");
+                ShowCopied(ordered);
+            else ShowToast("Couldn't copy. Try again", false);
+        }
+
+        void ShowCopied(List<ClipItem> ordered)
+        {
+            if (ordered.Count == 1) list.MarkCopied(ordered[0]);
+            ShowToast(ordered.Count == 1 ? "Copied to clipboard" : "Copied " + ordered.Count + " items");
         }
 
         void CopyItemOrPath(List<ClipItem> targets)

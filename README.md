@@ -8,13 +8,13 @@ A fast, local-first Windows clipboard manager and creative picker that stays ope
 
 | | |
 | --- | --- |
-| ![Clipboard History](screenshots/clips.png)<br>Clipboard history with smart type detection, labels, pins, multi-select, and dropdown filters. | ![Full-Color Emojis](screenshots/emojis.png)<br>All 1,923 Unicode 16.0 emojis & 270 flags in full Direct2D color with monochrome category tabs. |
+| ![Clipboard History](screenshots/clips.png)<br>Clipboard history grouped by date, with smart type detection, labels, pins, multi-select, and filters. | ![Full-Color Emojis](screenshots/emojis.png)<br>All 1,923 Unicode 16.0 emojis & 270 flags in full Direct2D color with monochrome category tabs. |
 | ![Kaomoji & Symbols](screenshots/kaomoji.png)<br>Searchable kaomojis, decor, symbols, and 22 live Fancy Text styles with favorites & custom items. | ![Fluent Settings](screenshots/settings.png)<br>Custom-themed Windows 11 Settings with 6 organized pages, live accent theming, and one-click `Win+V` replacement. |
 
 ## Features
 
 - **Replace Windows `Win+V` (with instant Revert)**: One-click option in **Settings → System & Privacy** to replace Windows' built-in `Win+V` clipboard using a low-level keyboard hook (no admin rights, no reboot, no Explorer restart) and revert back anytime.
-- **Stays open & never steals focus**: Click any item to paste directly into the app you're typing in; multi-select with `Ctrl`/`Shift` and paste in one go.
+- **Click to copy, stays open**: Click any item in any tab to copy it. Prefer the old behavior? **Settings → Pasting → Clicking an item** can paste straight into the app you're typing in, or just select. Multi-select with `Ctrl`/`Shift` and paste in one go.
 - **Dropdown Filter Selector & 6 Modes**: Switch seamlessly between **Clips**, **Emoji**, **Kaomoji**, **Symbols**, **GIFs**, and **Fancy Text** (`Ctrl+Tab`).
 - **Full-Color Unicode 16.0 Emojis & All 270 Flags**: Hardware-accelerated Direct2D/DirectWrite color emoji rendering + locally cached real country flag PNGs.
 - **Kaomojis, Decor, Symbols & 22 Fancy Text Styles**: Searchable catalogs with monochrome category tabs, section separators, persistent **Favorites** (middle-click or right-click), and **Custom user items** (`+` / `Ctrl+N`).

@@ -78,7 +78,7 @@ namespace SmartClipboard
                 Native.ReleaseCapture();
                 Native.SendMessage(Handle, 0x00A1, (IntPtr)Native.HTCAPTION, IntPtr.Zero);
             };
-            btnClose = new GlyphButton(Glyphs.Close);
+            btnClose = new GlyphButton(Glyphs.Close) { GlyphFont = Fonts.IconSmall };
             btnClose.Click += (o, e) => Close();
             header.Controls.Add(btnClose);
             header.Resize += (o, e) =>
@@ -434,13 +434,13 @@ namespace SmartClipboard
 
         void BuildPasting()
         {
-            PageHeader("Pasting", "Configure single-click pasting, multi-select behavior, and file path formatting.");
+            PageHeader("Pasting", "Choose what a click does, plus multi-select behavior, and file path formatting.");
 
             GroupHeader("Click & Multi-Paste");
             var c1 = AddCard();
-            c1.AddControl("Clicking an item", "Choose whether left-click pastes or selects",
-                MakeSelect(new[] { "paste", "select" }, new[] { "Pastes right away", "Selects (double-click pastes)" },
-                    s.ClickToPaste ? "paste" : "select", v => s.ClickToPaste = v == "paste", false));
+            c1.AddControl("Clicking an item", "What a left-click does in every tab",
+                MakeSelect(new[] { "Copy", "Paste", "Select" }, new[] { "Copies it", "Pastes right away", "Selects (double-click pastes)" },
+                    s.ClickAction.ToString(), v => s.ClickAction = (ClickAction)Enum.Parse(typeof(ClickAction), v), false));
             c1.AddControl("Multi-paste order", "Order used when pasting several selected items",
                 MakeSelect(new[] { "selection", "list" }, new[] { "Selection order", "List order" },
                     s.SelectionOrder ? "selection" : "list", v => s.SelectionOrder = v == "selection", false));
@@ -648,9 +648,9 @@ namespace SmartClipboard
                 s.Density = CardDensity.Comfortable;
                 s.CornerStyle = CornerStyle.Rounded;
                 s.FontScale = FontScale.Normal;
-                s.ShowTypeStripe = true;
-                s.ShowCardBorders = true;
-                s.ShowBadges = true;
+                s.ShowTypeStripe = false;
+                s.ShowCardBorders = false;
+                s.ShowBadges = false;
                 s.ShowMetadata = true;
                 Changed(true);
             };
