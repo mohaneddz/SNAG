@@ -124,6 +124,28 @@ namespace SmartClipboard
             Upload();
         }
 
+        /// <summary>Round-ended bars (start, end and radius in pixels, five numbers each) on one surface.</summary>
+        public void RenderBars(int w, int h, float[] bars, PuffyPose pose)
+        {
+            Ensure(w, h);
+            int i = 0;
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    float nearest = float.MaxValue;
+                    for (int b = 0; b < bars.Length; b += 5)
+                    {
+                        float ax = x + 0.5f - bars[b], ay = y + 0.5f - bars[b + 1], bx = bars[b + 2] - bars[b], by = bars[b + 3] - bars[b + 1];
+                        float along = Math.Max(0f, Math.Min(1f, (ax * bx + ay * by) / (bx * bx + by * by + 0.001f)));
+                        float dx = ax - bx * along, dy = ay - by * along;
+                        nearest = Math.Min(nearest, (float)Math.Sqrt(dx * dx + dy * dy) / Math.Max(0.1f, bars[b + 4]));
+                    }
+                    rho[i++] = nearest;
+                }
+            Shade(pose);
+            Upload();
+        }
+
         void Shade(PuffyPose pose)
         {
             int w = width, h = height;
