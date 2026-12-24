@@ -14,6 +14,9 @@ namespace SmartClipboard
         public string Search;
         public bool IsCustom;
 
+        /// <summary>Raised and lowered letters look full size in Segoe UI Symbol, so they are drawn in the text font.</summary>
+        public bool IsScript { get { return Category == "Superscript" || Category == "Subscript"; } }
+
         public ExtraItem(string value, string name, string category, string keywords, bool isCustom = false)
         {
             Value = value;
@@ -55,13 +58,21 @@ namespace SmartClipboard
 
         public static readonly string[] KaomojiCategories =
         {
-            "All", "Favs", "Recent", "Custom", "Happy", "Love", "Shrug", "Sad", "Angry", "Shock", "Smug", "Cool", "Animals", "Decor"
+            "All", "Favs", "Recent", "Custom", "Happy", "Love", "Greet", "Shrug", "Sad", "Angry", "Shock", "Smug", "Cool", "Dance", "Sleepy", "Food", "Magic", "Animals", "Decor"
         };
 
         public static readonly string[] SymbolCategories =
         {
-            "All", "Favs", "Recent", "Custom", "Arrows", "Math", "Currency", "Greek", "Stars", "Checks", "Marks", "Powers", "Keys", "Box"
+            "All", "Favs", "Recent", "Custom", "Arrows", "Math", "Currency", "Greek", "Stars", "Checks", "Marks", "Superscript", "Subscript", "Fractions", "Numbers", "Keys", "Box"
         };
+
+        // Declared before Symbols, which is built from them. Unicode only has some letters raised or lowered. Raised capitals without a form of their own borrow the small one.
+        static readonly Dictionary<char, string> SuperscriptMap = BuildScript(
+            "0123456789+-=()abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZβγδθφχ",
+            "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖᑫʳˢᵗᵘᵛʷˣʸᶻᴬᴮᶜᴰᴱᶠᴳᴴᴵᴶᴷᴸᴹᴺᴼᴾᑫᴿˢᵀᵁⱽᵂˣʸᶻᵝᵞᵟᶿᵠᵡ");
+        static readonly Dictionary<char, string> SubscriptMap = BuildScript(
+            "0123456789+-=()aehijklmnoprstuvxβγρφχ",
+            "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓᵦᵧᵨᵩᵪ");
 
         public static readonly List<ExtraItem> Emojis = LoadEmbeddedEmojis();
         public static readonly List<ExtraItem> Kaomojis = BuildKaomojis();
@@ -361,6 +372,9 @@ namespace SmartClipboard
             string input = string.IsNullOrWhiteSpace(rawInput) ? "SNAG" : rawInput;
             var list = new List<ExtraItem>
             {
+                new ExtraItem(ToScript(input, SuperscriptMap), "Superscript", "Fancy", "power exponent raised"),
+                new ExtraItem(ToScript(input, SubscriptMap), SubscriptName, "Fancy", "index lowered"),
+                new ExtraItem(ToFormula(input), "Formula: x^2, H_2O, e^{-x}", "Fancy", "math chemistry"),
                 new ExtraItem(MapAlpha(input, 0x1D400, 0x1D41A, 0x1D7CE), "Bold Serif", "Fancy", "bold serif"),
                 new ExtraItem(MapAlpha(input, 0x1D434, 0x1D44E, 0), "Italic Serif", "Fancy", "italic serif"),
                 new ExtraItem(MapAlpha(input, 0x1D468, 0x1D482, 0), "Bold Italic", "Fancy", "bold italic"),
@@ -467,6 +481,85 @@ namespace SmartClipboard
             var sb = new StringBuilder(s.Length * 2);
             foreach (char c in s) { sb.Append(c); if (!char.IsWhiteSpace(c)) sb.Append(comb); }
             return sb.ToString();
+        }
+
+        // ---------- superscript and subscript ----------
+
+        public const string SubscriptName = "Subscript";
+
+        static Dictionary<char, string> BuildScript(string plain, string script)
+        {
+            var map = new Dictionary<char, string>();
+            for (int i = 0; i < plain.Length; i++) map[plain[i]] = script[i].ToString();
+            return map;
+        }
+
+        static void AddScript(Action<string, string, string, string> add, Dictionary<char, string> map, string category, string keywords)
+        {
+            var seen = new HashSet<string>();
+            foreach (var pair in map)
+                if (seen.Add(pair.Value)) add(pair.Value, category + " " + pair.Key, category, keywords);
+        }
+
+        static string ToScript(string s, Dictionary<char, string> map)
+        {
+            var sb = new StringBuilder();
+            foreach (char c in s)
+            {
+                string mapped;
+                if (map.TryGetValue(c, out mapped) || (map == SubscriptMap && map.TryGetValue(char.ToLowerInvariant(c), out mapped))) sb.Append(mapped);
+                else sb.Append(c);
+            }
+            return sb.ToString();
+        }
+
+        static bool CanScript(string s, int from, int to, Dictionary<char, string> map)
+        {
+            for (int i = from; i < to; i++) if (s[i] != ' ' && !map.ContainsKey(s[i])) return false;
+            return true;
+        }
+
+        /// <summary>x^2, a_i and e^{-x+1} become real super and subscripts. Without any markers, digits after a letter are lowered (H2O).</summary>
+        public static string ToFormula(string s)
+        {
+            bool marked = s.IndexOf('^') >= 0 || s.IndexOf('_') >= 0;
+            var sb = new StringBuilder();
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (!marked)
+                {
+                    bool follows = i > 0 && (char.IsLetter(s[i - 1]) || s[i - 1] == ')');
+                    int from = i;
+                    while (follows && i < s.Length && s[i] >= '0' && s[i] <= '9') i++;
+                    if (i == from) { sb.Append(c); continue; }
+                    sb.Append(ToScript(s.Substring(from, i - from), SubscriptMap));
+                    i--;
+                    continue;
+                }
+                if ((c != '^' && c != '_') || i + 1 >= s.Length) { sb.Append(c); continue; }
+                Dictionary<char, string> map = c == '^' ? SuperscriptMap : SubscriptMap;
+                int start = i + 1, end = start, close = s[start] == '{' ? s.IndexOf('}', start) : -1;
+                if (close > 0 && CanScript(s, start + 1, close, map))
+                {
+                    sb.Append(ToScript(s.Substring(start + 1, close - start - 1), map));
+                    i = close;
+                    continue;
+                }
+                if (s[end] == '-' || s[end] == '+') end++;
+                int digits = end;
+                while (end < s.Length && char.IsDigit(s[end])) end++;
+                if (end == digits && end < s.Length && char.IsLetter(s[end])) end++;
+                if (end == start || !CanScript(s, start, end, map)) { sb.Append(c); continue; }
+                sb.Append(ToScript(s.Substring(start, end - start), map));
+                i = end - 1;
+            }
+            return sb.ToString();
+        }
+
+        static List<ExtraItem> InTabOrder(List<ExtraItem> list, string[] categories)
+        {
+            return list.OrderBy(x => Array.IndexOf(categories, x.Category)).ToList();
         }
 
         static string ToSpaced(string s)
@@ -685,7 +778,184 @@ namespace SmartClipboard
             add("▄︻デ══━一", "Pew Pew", "Decor", "meme text art");
             add("(っ◔◡◔)っ ♥", "Sweet Offer", "Decor", "cute heart");
 
-            return l;
+            // Second helping, sorted into the categories above by InTabOrder
+            add("(๑˃ᴗ˂)ﻭ", "Yes!", "Happy", "yay win fist");
+            add("(๑>◡<๑)", "Giggle", "Happy", "laugh cute");
+            add("(⁀ᗢ⁀)", "Content", "Happy", "smile calm");
+            add("(˶ᵔ ᵕ ᵔ˶)", "Rosy Smile", "Happy", "blush soft cute");
+            add("( ˶ˆᗜˆ˵ )", "Beaming", "Happy", "laugh open smile");
+            add("(≧◡≦)", "Squee", "Happy", "joy cute");
+            add("(￣▽￣)ノ", "Easy Going", "Happy", "chill hey");
+            add("ヽ(>∀<☆)ノ", "Woohoo", "Happy", "yay celebrate star");
+            add("(ﾉ´ヮ`)ﾉ*: ･ﾟ", "Tossing Glitter", "Happy", "sparkle celebrate");
+            add("(๑•̀ㅂ•́)و✧", "Nailed It", "Happy", "win yes determined");
+            add("(⸝⸝⸝• ω •⸝⸝⸝)", "Bashful", "Happy", "blush shy");
+            add("☆*:.｡.o(≧▽≦)o.｡.:*☆", "Big Celebration", "Happy", "party stars");
+            add("(｡>﹏<｡)", "Flustered", "Love", "shy blush crush");
+            add("(⁄ ⁄•⁄ω⁄•⁄ ⁄)", "Heavy Blush", "Love", "shy embarrassed");
+            add("(´ε｀ )♡", "Smooch", "Love", "kiss");
+            add("(づ ◕‿◕ )づ", "Hug Me", "Love", "hug cuddle");
+            add("(つ≧▽≦)つ", "Running Hug", "Love", "hug excited");
+            add("(˘⌣˘ʃƪ)", "Lovestruck", "Love", "dreamy crush");
+            add("♡´･ᴗ･`♡", "Two Hearts", "Love", "cute love");
+            add("(◍•ᴗ•◍)❤", "Red Heart", "Love", "love cute");
+            add("(*´▽`*)❤", "Fond", "Love", "love adore");
+            add("૮₍ ˶ᵔ ᵕ ᵔ˶ ₎ა", "Cuddly", "Love", "cute soft love");
+            add("( ˘͈ ᵕ ˘͈♡)", "Tender", "Love", "soft love");
+            add("(っ◔◡◔)っ", "Hug Offer", "Love", "hug");
+            add("┐(´ー｀)┌", "Oh Well", "Shrug", "whatever");
+            add("╮(╯▽╰)╭", "What Can You Do", "Shrug", "sigh whatever");
+            add("╮(￣_￣)╭", "Not My Problem", "Shrug", "whatever meh");
+            add("ʅ(°_°)ʃ", "No Clue", "Shrug", "idk confused");
+            add("(＠_＠)", "Dizzy", "Shrug", "confused lost");
+            add("(・・;)ゞ", "Scratching Head", "Shrug", "awkward confused");
+            add("(¯ . ¯;)", "Um", "Shrug", "awkward pause");
+            add("(•ิ_•ิ)?", "Huh", "Shrug", "question confused");
+            add("( •̯́ ₃ •̯̀)", "Sulky Hmm", "Shrug", "unsure pout");
+            add("(个_个)", "Two Tears", "Sad", "cry");
+            add("(´-ω-`)", "Glum", "Sad", "down tired");
+            add("(ᗒᗣᗕ)՞", "Wailing", "Sad", "cry loud");
+            add("(｡•́ - •̀｡)", "Hurt", "Sad", "sad small");
+            add("( ⚈̥̥̥̥̥́⌢⚈̥̥̥̥̥̀)", "Big Wet Eyes", "Sad", "cry tears");
+            add("(ノД`)・゜・。", "Running Off Crying", "Sad", "cry sob");
+            add("( •̥́ ˍ •̀ू )", "Holding It In", "Sad", "tear");
+            add(".·´¯`(>▂<)´¯`·.", "Tear Fountain", "Sad", "cry sob");
+            add("(๑•́ ₃ •̀๑)", "Pout", "Sad", "sulk");
+            add("( ˃̣̣̥⌓˂̣̣̥ )", "Weepy", "Sad", "cry");
+            add("(•̀o•́)ง", "Fired Up", "Angry", "fight");
+            add("(｀皿´＃)", "Teeth Gritted", "Angry", "mad rage");
+            add("(╬ಠ益ಠ)", "Boiling", "Angry", "rage mad");
+            add("(っ•̀ω•́)っ", "Fists Out", "Angry", "fight cute");
+            add("(⋋▂⋌)", "Scowl", "Angry", "mad glare");
+            add("٩(╬ʘ益ʘ╬)۶", "Losing It", "Angry", "rage scream");
+            add("ヽ(`⌒´メ)ノ", "Shaking Fists", "Angry", "mad");
+            add("(҂⌣̀_⌣́)", "Tough", "Angry", "serious");
+            add("(｡•ˇ‸ˇ•｡)", "Grumpy", "Angry", "pout mad");
+            add("ಠ╭╮ಠ", "Not Happy", "Angry", "disapprove");
+            add("┻━┻ ミ＼(≧ロ≦＼)", "Table Throw", "Angry", "flip rage");
+            add("(-_- )ノ⌒┴┴", "Lazy Table Flip", "Angry", "bored flip");
+            add("(ʘᗩʘ')", "Aghast", "Shock", "horror");
+            add("Σ(っ °Д °;)っ", "Oh No", "Shock", "panic");
+            add("(ﾉ)ﾟДﾟ(ヽ)", "Scream", "Shock", "panic yell");
+            add("(;;;*_*)", "Sweating", "Shock", "nervous");
+            add("〣( ºΔº )〣", "Horrified", "Shock", "scared");
+            add("(°ロ°) !", "Alert", "Shock", "surprise");
+            add("＼(º □ º l|l)/", "Terrified", "Shock", "scared fear");
+            add("(⊙ˍ⊙)", "Caught", "Shock", "stare");
+            add("∑(ΦдΦlll", "Freaked Out", "Shock", "scared");
+            add("(」°ロ°)」", "Calling Out", "Shock", "shout");
+            add("(͠≖ ͜ʖ͠≖)", "Plotting Lenny", "Smug", "lenny scheme");
+            add("( ͡ᵔ ͜ʖ ͡ᵔ )", "Happy Lenny", "Smug", "lenny");
+            add("(ಠ‿↼)", "Sly Wink", "Smug", "wink");
+            add("(￢‿￢ )", "Knowing Look", "Smug", "smirk");
+            add("(◔‿◔)", "Sure, Jan", "Smug", "eye roll");
+            add("(◔_◔)", "Eye Roll", "Smug", "annoyed whatever");
+            add("( ˙꒳˙ )", "Blank Cute", "Smug", "neutral");
+            add("(≖ᴗ≖๑)", "Up To Something", "Smug", "scheme");
+            add("(¬ᴗ¬)", "Told You", "Smug", "smirk");
+            add("(  ⚆ _ ⚆ )", "Suspicious", "Smug", "sus stare");
+            add("(▀̿Ĺ̯▀̿ ̿)", "Shades", "Cool", "sunglasses");
+            add("ᕙ(⇀‸↼‶)ᕗ", "Strong", "Cool", "flex gym");
+            add("ᕙ(`▿´)ᕗ", "Pumped", "Cool", "flex gym");
+            add("(•̀ᴗ•́ )ゞ", "Salute", "Cool", "yes sir");
+            add("(￣^￣)ゞ", "Serious Salute", "Cool", "yes sir");
+            add("_(:3」∠)_", "Lying Flat", "Cool", "lazy tired meme");
+            add("( •_•)>⌐■-■", "Putting On Shades", "Cool", "sunglasses meme");
+            add("c(⌒(_'ω')_", "Flopped", "Cool", "lazy");
+            add("(・ω・)ノ", "Hi There", "Greet", "hello wave");
+            add("( ´ ▽ ` )ﾉ", "Hello", "Greet", "hi wave");
+            add("(｡･∀･)ﾉﾞ", "Hey Hey", "Greet", "hi wave");
+            add("(*・ω・)ﾉ", "Morning", "Greet", "hello hi");
+            add("ヾ(・ω・*)", "Hiya", "Greet", "hello wave");
+            add("(^-^*)/", "Friendly Hi", "Greet", "hello wave");
+            add("(≧∇≦)/", "Excited Hi", "Greet", "hello");
+            add("(￣▽￣)/", "Yo", "Greet", "hey hi");
+            add("ヾ(☆▽☆)", "Starry Hello", "Greet", "hi excited");
+            add("( ´ ω ` )ノﾞ", "Bye Bye", "Greet", "goodbye wave");
+            add("(ToT)/~~~", "Tearful Goodbye", "Greet", "bye miss you");
+            add("(´• ω •`)ﾉ", "Soft Hello", "Greet", "hi gentle");
+            add("(シ_ _)シ", "Bowing Down", "Greet", "respect thanks");
+            add("(人´∀`*)", "Thank You", "Greet", "thanks please");
+            add("(人 •͈ᴗ•͈)", "Pretty Please", "Greet", "please thanks");
+            add("(シ. .)シ", "Humble Bow", "Greet", "sorry thanks");
+            add("(－ω－) zzZ", "Dozing", "Sleepy", "sleep nap");
+            add("(∪｡∪)｡｡｡zzZ", "Fast Asleep", "Sleepy", "sleep night");
+            add("(´〜｀*) zzz", "Drooling Sleep", "Sleepy", "sleep");
+            add("( ´￣ω￣`)Zzz", "Nodding Off", "Sleepy", "sleep tired");
+            add("(－.－)...zzz", "Out Cold", "Sleepy", "sleep");
+            add("( ¯ ¨̯ ¯̥̥ )", "Exhausted", "Sleepy", "tired");
+            add("(´ぅω・`)", "Rubbing Eyes", "Sleepy", "tired wake morning");
+            add("(－_－) zzZ", "Bored to Sleep", "Sleepy", "sleep boring");
+            add("~(˘▾˘~)", "Drifting", "Sleepy", "dreamy sleepy");
+            add("( ˘ω˘ )", "Peaceful", "Sleepy", "calm sleep");
+            add("( ꈍᴗꈍ)", "Cozy", "Sleepy", "warm sleepy");
+            add("ヾ(´〇｀)ﾉ♪♪♪", "Singing", "Dance", "music sing");
+            add("♪(´▽｀)", "Humming", "Dance", "music happy");
+            add("♪♬((d⌒ω⌒b))♬♪", "Headphones", "Dance", "music listen");
+            add("(～￣▽￣)～", "Smooth Moves", "Dance", "dance");
+            add("~(˘▽˘~)", "Sway Left", "Dance", "dance");
+            add("(~˘▽˘)~", "Sway Right", "Dance", "dance");
+            add("ƪ(˘⌣˘)ʃ", "Belly Dance", "Dance", "dance");
+            add("〜(￣▽￣〜)", "Groove", "Dance", "dance");
+            add("(ﾉ≧∀≦)ﾉ♪", "Party Time", "Dance", "dance music");
+            add("└(＾＾)┐", "Boogie", "Dance", "dance");
+            add("┌(★ｏ☆)┘", "Disco", "Dance", "dance party");
+            add("(つ≧∀≦)つ♬", "Rave", "Dance", "music party");
+            add("ヘ( ̄ω ̄ヘ)", "Shimmy", "Dance", "dance");
+            add("( ˘▽˘)っ旦", "Tea For You", "Food", "tea drink");
+            add("(っ˘ڡ˘ς)", "Yummy", "Food", "delicious eat");
+            add("( ˘ڡ˘)", "Tasty", "Food", "delicious eat");
+            add("(*´ڡ`●)", "That Was Good", "Food", "delicious eat");
+            add("(っ˘ω˘)っ旦~", "Warm Drink", "Food", "tea coffee");
+            add("(＾▽＾)っ🍜", "Noodles", "Food", "ramen eat");
+            add("(　＾＾)＿旦~~", "Serving Tea", "Food", "tea");
+            add("ヽ(°◇° )ノ🍕", "Pizza Time", "Food", "pizza eat");
+            add("( ＾＾)っ🍰", "Cake", "Food", "dessert birthday");
+            add("( ^_^)o自自o(^_^ )", "Cheers", "Food", "beer drink toast");
+            add("(＾◡＾)っ🍪", "Cookie", "Food", "snack sweet");
+            add("(ᵔᴥᵔ)っ☕", "Coffee Break", "Food", "coffee drink");
+            add("(∩｀-´)⊃━☆ﾟ.*･｡ﾟ", "Casting a Spell", "Magic", "wizard magic wand");
+            add("(ﾉ>ω<)ﾉ :｡･:*:･ﾟ’★", "Magic Dust", "Magic", "sparkle wizard");
+            add("(⊃｡•́‿•̀｡)⊃━✿✿✿✿✿✿", "Flower Spell", "Magic", "magic wand");
+            add("(੭ˊ꒳ˋ)੭✧", "Good Vibes", "Magic", "sparkle magic");
+            add("(つ◕౪◕)つ━☆ﾟ.*･｡ﾟ", "Wizard", "Magic", "magic wand");
+            add("(∩^o^)⊃━☆", "Abracadabra", "Magic", "magic wand");
+            add("⊂(･ω･*⊂)", "Reaching Out", "Magic", "gentle");
+            add("✧*｡٩(ˊᗜˋ*)و✧*｡", "Shining", "Magic", "sparkle happy");
+            add("ฅ^•ﻌ•^ฅ", "Cat Paws", "Animals", "cat kitty");
+            add("ฅ(＾・ω・＾ฅ)", "Playful Cat", "Animals", "cat paw");
+            add("/ᐠ｡ꞈ｡ᐟ\\", "Sitting Cat", "Animals", "cat");
+            add("(=①ω①=)", "Night Cat", "Animals", "cat eyes");
+            add("(^=◕ᴥ◕=^)", "Happy Cat", "Animals", "cat");
+            add("(＾• ω •＾)", "Kitten", "Animals", "cat cute");
+            add("૮₍ ˃ ⤙ ˂ ₎ა", "Tiny Puppy", "Animals", "dog cute");
+            add("(U・x・U)", "Puppy Face", "Animals", "dog");
+            add("U^ｪ^U", "Happy Dog", "Animals", "dog");
+            add("(ᵔᴥᵔ)", "Friendly Dog", "Animals", "dog");
+            add("(・(ｪ)・)", "Round Bear", "Animals", "bear");
+            add("ʕ￫ᴥ￩ʔ", "Squinting Bear", "Animals", "bear");
+            add("ʕっ•ᴥ•ʔっ", "Bear Hug", "Animals", "bear hug");
+            add("(\\_/)  ( •_•)", "Standing Bunny", "Animals", "rabbit");
+            add("( ⓛ ω ⓛ *)", "Big Eyed Cat", "Animals", "cat");
+            add("（・⊝・）", "Penguin", "Animals", "bird");
+            add("(´・(oo)・｀)", "Pig", "Animals", "pig oink");
+            add("~>`)~~~", "Snake", "Animals", "snake");
+            add("くコ:彡", "Swimming Squid", "Animals", "squid ocean");
+            add(">°))))彡", "Big Fish", "Animals", "fish ocean");
+            add("三( ε:)", "Snail", "Animals", "slow");
+            add("@( * O * )@", "Koala", "Animals", "koala");
+            add("˚₊‧꒰ა ♡ ໒꒱ ‧₊˚", "Winged Heart", "Decor", "heart wings aesthetic");
+            add("⊹ ࣪ ˖", "Tiny Sparkles", "Decor", "sparkle aesthetic");
+            add("·̩͙꒰ঌ ໒꒱·̩͙", "Wings", "Decor", "aesthetic");
+            add("˗ˏˋ ★ ˎˊ˗", "Star Accent", "Decor", "star aesthetic");
+            add(".・゜゜・　　・゜゜・．", "Wave of Dots", "Decor", "divider");
+            add("✦ ─── ✦ ─── ✦", "Star Line", "Decor", "divider");
+            add("•·.·´¯`·.·•", "Little Waves", "Decor", "divider retro");
+            add("▁ ▂ ▃ ▄ ▅ ▆ ▇ █", "Rising Bars", "Decor", "volume blocks");
+            add("⋅•⋅⊰∙∘☽༓☾∘∙⊱⋅•⋅", "Moon Divider", "Decor", "moon divider");
+            add("【☆】★【☆】", "Star Badges", "Decor", "stars");
+
+            return InTabOrder(l, KaomojiCategories);
         }
 
         // ---------- Symbols ----------
@@ -860,24 +1130,14 @@ namespace SmartClipboard
             add("¿", "Inverted Question", "Marks", "spanish");
             add("¡", "Inverted Exclamation", "Marks", "spanish");
 
-            // Powers
-            add("½", "One Half", "Powers", "1/2 fraction");
-            add("⅓", "One Third", "Powers", "1/3 fraction");
-            add("⅔", "Two Thirds", "Powers", "2/3 fraction");
-            add("¼", "One Quarter", "Powers", "1/4 fraction");
-            add("¾", "Three Quarters", "Powers", "3/4 fraction");
-            add("⅛", "One Eighth", "Powers", "1/8 fraction");
-            add("⁰", "Superscript 0", "Powers", "power 0");
-            add("¹", "Superscript 1", "Powers", "power 1");
-            add("²", "Superscript 2", "Powers", "squared power 2");
-            add("³", "Superscript 3", "Powers", "cubed power 3");
-            add("⁴", "Superscript 4", "Powers", "power 4");
-            add("⁵", "Superscript 5", "Powers", "power 5");
-            add("ⁿ", "Superscript n", "Powers", "power n");
-            add("₀", "Subscript 0", "Powers", "sub 0");
-            add("₁", "Subscript 1", "Powers", "sub 1");
-            add("₂", "Subscript 2", "Powers", "sub 2");
-            add("₃", "Subscript 3", "Powers", "sub 3");
+            AddScript(add, SuperscriptMap, "Superscript", "power exponent raised small");
+            AddScript(add, SubscriptMap, "Subscript", "sub index lowered small");
+
+            string[] fractions = { "½ 1/2", "⅓ 1/3", "⅔ 2/3", "¼ 1/4", "¾ 3/4", "⅕ 1/5", "⅖ 2/5", "⅗ 3/5", "⅘ 4/5", "⅙ 1/6", "⅚ 5/6", "⅐ 1/7", "⅛ 1/8", "⅜ 3/8", "⅝ 5/8", "⅞ 7/8", "⅑ 1/9", "⅒ 1/10" };
+            foreach (string f in fractions) add(f.Substring(0, 1), f.Substring(2), "Fractions", "fraction");
+            add("⁄", "Fraction Slash", "Fractions", "fraction slash build your own");
+            for (int n = 1; n <= 20; n++) add(((char)(0x245F + n)).ToString(), "Circled " + n, "Numbers", "circle number");
+            for (int n = 1; n <= 12; n++) add(((char)(0x215F + n)).ToString(), "Roman " + n, "Numbers", "roman numeral");
 
             // Keys
             add("⌘", "Command", "Keys", "cmd mac key keyboard");
@@ -913,7 +1173,7 @@ namespace SmartClipboard
             add("▒", "Medium Shade", "Box", "block shade");
             add("░", "Light Shade", "Box", "block shade");
 
-            return l;
+            return InTabOrder(l, SymbolCategories);
         }
     }
 }
