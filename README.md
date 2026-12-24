@@ -8,19 +8,21 @@ A fast, local-first Windows clipboard manager and creative picker that stays ope
 
 | | |
 | --- | --- |
-| ![Clipboard History](screenshots/clips.png)<br>Clipboard history grouped by date, with smart type detection, labels, pins, multi-select, and filters. | ![Full-Color Emojis](screenshots/emojis.png)<br>All 1,923 Unicode 16.0 emojis & 270 flags in full Direct2D color with monochrome category tabs. |
+| ![Clipboard History](screenshots/clips.png)<br>Clipboard history as springy cards, with smart type detection, labels, pins, multi-select, and filters. | ![Full-Color Emojis](screenshots/emojis.png)<br>All 1,923 Unicode 16.0 emojis & 270 flags in full Direct2D color with monochrome category tabs. |
 | ![Kaomoji & Symbols](screenshots/kaomoji.png)<br>Searchable kaomojis, decor, symbols, and 22 live Fancy Text styles with favorites & custom items. | ![Fluent Settings](screenshots/settings.png)<br>Custom-themed Windows 11 Settings with 6 organized pages, live accent theming, and one-click `Win+V` replacement. |
 
 ## Features
 
 - **Replace Windows `Win+V` (with instant Revert)**: One-click option in **Settings → System & Privacy** to replace Windows' built-in `Win+V` clipboard using a low-level keyboard hook (no admin rights, no reboot, no Explorer restart) and revert back anytime.
+- **Animated 3D UI, drawn in code**: The tabs, blobs and spinning jack are solids shaded by a small software renderer, with no image assets or GPU. They tilt toward the pointer, squash when pressed and throw confetti when you copy. The clock stops when nothing moves, and hiding the window frees every rendered shape. Turn it off in **Settings → Appearance → Animations**; Windows' reduced-animation setting is respected too.
+- **Quick controls**: `Ctrl+K` jumps to search, the star shows only pins or favorites, and clicking the item count changes the history limit.
 - **Click to copy, stays open**: Click any item in any tab to copy it. Prefer the old behavior? **Settings → Pasting → Clicking an item** can paste straight into the app you're typing in, or just select. Multi-select with `Ctrl`/`Shift` and paste in one go.
-- **Dropdown Filter Selector & 6 Modes**: Switch seamlessly between **Clips**, **Emoji**, **Kaomoji**, **Symbols**, **GIFs**, and **Fancy Text** (`Ctrl+Tab`).
+- **6 Modes & a Type Filter**: Switch between **Clips**, **Emoji**, **Kaomoji**, **Symbols**, **GIFs**, and **Fancy Text** (`Ctrl+Tab`).
 - **Full-Color Unicode 16.0 Emojis & All 270 Flags**: Hardware-accelerated Direct2D/DirectWrite color emoji rendering + locally cached real country flag PNGs.
 - **Kaomojis, Decor, Symbols & 22 Fancy Text Styles**: Searchable catalogs with monochrome category tabs, section separators, persistent **Favorites** (middle-click or right-click), and **Custom user items** (`+` / `Ctrl+N`).
 - **GIFs Picker**: Animated GIF grid with an offline local GIF library plus optional online search via **KLIPY** or **GIPHY**.
 - **Instagram-Style Hold-to-Zoom**: Hold left-click on any clipboard item, emoji, kaomoji, symbol, fancy style, or GIF to preview it enlarged outside the window; glide to preview neighbors, release to close without pasting.
-- **Fully Custom-Themed Fluent UI**: Built-in palettes (`System`, `Dark`, `Light`, `Midnight`, `Nord`, `Dracula`, `Warm Paper`), dynamic accent-colored vector SNAG logo (header, settings, and tray icon), custom thin scrollbars, pill toggle switches, and unified accent palette.
+- **Themes**: Built-in palettes (`SNAG Pop`, `System`, `Dark`, `Light`, `Midnight`, `Nord`, `Dracula`, `Warm Paper`), dynamic accent-colored vector SNAG logo (header, settings, and tray icon), custom thin scrollbars, pill toggle switches, and unified accent palette.
 - **Privacy & Silent Background Mode**: Option to hide the system tray icon, click the app icon to pause/resume capture, skip password managers, ignore apps, and keep all data local on your PC.
 
 ## Build & Run
