@@ -38,7 +38,8 @@ namespace SmartClipboard
         string[] tabIcons;
         int activeTab;
         readonly List<Rectangle> tabRects = new List<Rectangle>();
-        int tabScrollX, maxTabScrollX, hoverTab = -1;
+        int tabScrollX, maxTabScrollX, hoverTab = -1, hoverArrow;
+        readonly Spring tabSlide = new Spring(0, 210f, 27f);
 
         int scrollY, maxScroll, hoverIndex = -1;
         int cols = 1, cellW = 44, cellH = 44, gap = 6, padX = 8, padY = 6;
@@ -78,12 +79,14 @@ namespace SmartClipboard
 
         public bool Step(float dt)
         {
-            if (!(confetti.Step(dt) | grow.Step(dt) | enter.Step(dt))) return false;
+            bool sliding = tabSlide.Step(dt);
+            if (sliding) tabScrollX = (int)Math.Round(Math.Max(0, Math.Min(maxTabScrollX, tabSlide.Value)));
+            if (!(confetti.Step(dt) | grow.Step(dt) | enter.Step(dt) | sliding)) return false;
             Invalidate();
             return true;
         }
 
-        public void ReleaseGraphics() { confetti.Clear(); enter.Snap(0); grow.Snap(0); hoverIndex = -1; }
+        public void ReleaseGraphics() { confetti.Clear(); enter.Snap(0); grow.Snap(0); tabSlide.Snap(tabScrollX); hoverIndex = -1; hoverArrow = 0; }
 
         public void PlayEntrance()
         {
@@ -209,16 +212,32 @@ namespace SmartClipboard
 
         void EnsureActiveTabVisible()
         {
-            if (maxTabScrollX <= 0 || activeTab < 0 || activeTab >= tabRects.Count) return;
+            if (maxTabScrollX <= 0 || activeTab < 0 || activeTab >= tabRects.Count) { tabSlide.Snap(tabScrollX); return; }
             Rectangle r = tabRects[activeTab];
-            if (r.Left - tabScrollX < padX) tabScrollX = Math.Max(0, r.Left - padX);
-            else if (r.Right - tabScrollX > Width - padX) tabScrollX = Math.Min(maxTabScrollX, r.Right - Width + padX);
+            int margin = S(56); // clear of the arrow and its fade
+            if (r.Left - tabScrollX < margin) SlideTabs(r.Left - margin);
+            else if (r.Right - tabScrollX > Width - margin) SlideTabs(r.Right - Width + margin);
         }
 
         /// <summary>Wide windows get bigger glyphs instead of just more of them.</summary>
         bool Roomy { get { return Width >= S(900); } }
         int EmojiSize { get { return S(Roomy ? 32 : 22); } }
-        Font SymbolFace { get { return Roomy ? Fonts.SymbolLarge : Fonts.SymbolFont; } }
+        /// <summary>A faint x beside the character shows how high or low it sits.</summary>
+        void PaintScript(Graphics g, Theme t, ExtraItem it, Rectangle cell)
+        {
+            const TextFormatFlags Flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.PreserveGraphicsClipping;
+            Font f = SymbolFace(it);
+            int x = TextRenderer.MeasureText(g, "x", f, Size.Empty, Flags).Width, own = TextRenderer.MeasureText(g, it.Value, f, Size.Empty, Flags).Width;
+            int left = cell.X + (cell.Width - x - own) / 2;
+            TextRenderer.DrawText(g, "x", f, new Rectangle(left, cell.Y, x + S(4), cell.Height), Theme.Blend(t.Bg, t.SubText, 0.55f), Flags);
+            TextRenderer.DrawText(g, it.Value, f, new Rectangle(left + x, cell.Y, own + S(6), cell.Height), t.Text, Flags);
+        }
+
+        Font SymbolFace(ExtraItem it)
+        {
+            if (it.IsScript) return Roomy ? Fonts.ScriptLarge : Fonts.ScriptFont;
+            return Roomy ? Fonts.SymbolLarge : Fonts.SymbolFont;
+        }
 
         void RecalcLayout()
         {
@@ -304,6 +323,29 @@ namespace SmartClipboard
             return false;
         }
 
+        Rectangle ArrowRect(int dir)
+        {
+            int size = S(24);
+            return new Rectangle(dir < 0 ? S(8) : Width - S(8) - size, 0, size, TabBarHeight);
+        }
+
+        /// <summary>-1 or 1 over a visible scroll arrow, else 0.</summary>
+        int HitTestArrow(Point pt)
+        {
+            if (!HasTabs) return 0;
+            if (tabScrollX > 0 && ArrowRect(-1).Contains(pt)) return -1;
+            return tabScrollX < maxTabScrollX && ArrowRect(1).Contains(pt) ? 1 : 0;
+        }
+
+        void SlideTabs(float to)
+        {
+            tabSlide.Value = tabScrollX;
+            tabSlide.Target = Math.Max(0, Math.Min(maxTabScrollX, to));
+            if (!Motion.Running || !Motion.Enabled) { tabSlide.Snap(tabSlide.Target); tabScrollX = (int)tabSlide.Value; }
+            Motion.Wake();
+            Invalidate();
+        }
+
         int HitTestTab(Point pt)
         {
             if (!HasTabs || pt.Y < 0 || pt.Y >= TabBarHeight) return -1;
@@ -369,13 +411,11 @@ namespace SmartClipboard
             Point pt = PointToClient(Cursor.Position);
             if (HasTabs && pt.Y < TabBarHeight && maxTabScrollX > 0)
             {
-                int dx = -e.Delta / 120 * S(56);
-                tabScrollX = Math.Max(0, Math.Min(maxTabScrollX, tabScrollX + dx));
-                Invalidate(new Rectangle(0, 0, Width, TabBarHeight));
+                SlideTabs(tabSlide.Target - e.Delta / 120f * S(90));
                 return;
             }
             if (maxScroll <= 0) return;
-            int delta = -e.Delta / 120 * S(60);
+            int delta = (int)Math.Round(-e.Delta / 120f * S(60)); // touchpads send fractions of a notch
             int next = Math.Max(0, Math.Min(maxScroll, scrollY + delta));
             if (next != scrollY)
             {
@@ -435,9 +475,11 @@ namespace SmartClipboard
                 }
                 return;
             }
-            int ht = HitTestTab(e.Location);
-            int hc = ht >= 0 ? -1 : HitTestCell(e.Location);
-            Cursor = (ht >= 0 || hc >= 0) ? Cursors.Hand : Cursors.Default;
+            int arrow = HitTestArrow(e.Location);
+            if (arrow != hoverArrow) { hoverArrow = arrow; Invalidate(); }
+            int ht = arrow != 0 ? -1 : HitTestTab(e.Location);
+            int hc = ht >= 0 || arrow != 0 ? -1 : HitTestCell(e.Location);
+            Cursor = (arrow != 0 || ht >= 0 || hc >= 0) ? Cursors.Hand : Cursors.Default;
             if (ht != hoverTab || hc != hoverIndex)
             {
                 bool cellChanged = hc != hoverIndex;
@@ -463,6 +505,8 @@ namespace SmartClipboard
             }
             holdIndex = -1;
             if (draggingThumb) { draggingThumb = false; Capture = false; return; }
+            int arrow = HitTestArrow(e.Location);
+            if (arrow != 0) { if (e.Button == MouseButtons.Left) SlideTabs(tabSlide.Target + arrow * Width * 0.6f); return; }
             int ht = HitTestTab(e.Location);
             if (ht >= 0 && e.Button == MouseButtons.Left)
             {
@@ -539,6 +583,7 @@ namespace SmartClipboard
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
+            if (hoverArrow != 0) { hoverArrow = 0; Invalidate(); }
             if (hoverTab != -1 || hoverIndex != -1) { hoverTab = -1; hoverIndex = -1; UpdateHint(); Invalidate(); }
         }
 
@@ -617,7 +662,8 @@ namespace SmartClipboard
                             }
                             else if (mode == AppMode.Symbols)
                             {
-                                TextRenderer.DrawText(g, it.Value, SymbolFace, rect, t.Text, Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
+                                if (it.IsScript) PaintScript(g, t, it, rect);
+                                else TextRenderer.DrawText(g, it.Value, SymbolFace(it), rect, t.Text, Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
                             }
                             else if (mode == AppMode.Kaomoji)
                             {
@@ -672,11 +718,27 @@ namespace SmartClipboard
                         TextRenderer.DrawText(g, tabLabels[i], Fonts.UiTab, r, sel ? t.Ink : (hov ? t.Text : t.SubText), Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
                     }
                 }
+                if (tabScrollX > 0) PaintArrow(g, t, -1);
+                if (tabScrollX < maxTabScrollX) PaintArrow(g, t, 1);
                 g.Restore(tabClip);
             }
 
             confetti.Paint(g, t);
             Toast.Paint(g, t, 0);
+        }
+
+        /// <summary>Button at the end of a category row that doesn't fit, over a fade so the cut-off tab reads as "there is more".</summary>
+        void PaintArrow(Graphics g, Theme t, int dir)
+        {
+            Rectangle r = ArrowRect(dir);
+            int fade = S(26), x = dir < 0 ? r.Right : r.Left - fade;
+            using (var solid = new SolidBrush(t.Bg)) g.FillRectangle(solid, dir < 0 ? 0 : r.Left, 0, dir < 0 ? r.Right : Width - r.Left, TabBarHeight);
+            using (var b = new LinearGradientBrush(new Rectangle(x - 1, 0, fade + 2, TabBarHeight), dir < 0 ? t.Bg : Color.FromArgb(0, t.Bg), dir < 0 ? Color.FromArgb(0, t.Bg) : t.Bg, 0f))
+                g.FillRectangle(b, x, 0, fade, TabBarHeight);
+            bool lit = hoverArrow == dir;
+            var button = new Rectangle(r.X, r.Y + (r.Height - r.Width) / 2, r.Width, r.Width);
+            Gfx.FillRound(g, lit ? t.Bright : t.Surface, button, button.Width / 2);
+            Gfx.Glyph(g, dir < 0 ? Glyphs.ChevronLeft : Glyphs.ChevronRight, Fonts.IconSmall, lit ? t.Ink : t.Text, button);
         }
 
         void UpdateHint()
@@ -686,7 +748,7 @@ namespace SmartClipboard
             else if (hoverIndex >= 0 && hoverIndex < items.Count)
             {
                 ExtraItem hi = items[hoverIndex];
-                hint = mode == AppMode.Fancy ? hi.Name : hi.Name + "  (" + hi.Category + ")";
+                hint = hi.Name == ExtrasData.SubscriptName ? "Unicode has no subscript b c d f g q w y z" : mode == AppMode.Fancy ? hi.Name : hi.Name + "  (" + hi.Category + ")";
             }
             else hint = ClickHint + "  \u00B7  Right-click for menu";
             if (hint == Hint) return;
@@ -716,7 +778,7 @@ namespace SmartClipboard
             {
                 if (!ColorEmoji.Draw(g, it.Value, Rectangle.Round(r), EmojiSize, t.Ink)) Gfx.FreeText(g, it.Value, Fonts.EmojiFont, t.Ink, 0, 0);
             }
-            else if (mode == AppMode.Symbols) Gfx.FreeText(g, it.Value, SymbolFace, t.Ink, 0, 0);
+            else if (mode == AppMode.Symbols) Gfx.FreeText(g, it.IsScript ? "x" + it.Value : it.Value, SymbolFace(it), t.Ink, 0, 0);
             g.Restore(state);
             if (!wide) return;
             if (mode == AppMode.Kaomoji) TextRenderer.DrawText(g, it.Value, Fonts.Ui, cell, t.Ink, Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);

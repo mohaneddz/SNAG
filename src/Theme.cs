@@ -227,7 +227,7 @@ namespace SmartClipboard
             Pause = "\uE769", Play = "\uE768", Paste = "\uE77F", Check = "\uE73E", Clear = "\uE711", OnTop = "\uE8A7",
             Copy = "\uE8C8", Edit = "\uE70F", Tag = "\uE8EC", Add = "\uE710", Sort = "\uE8CB", FolderOpen = "\uE838",
             Palette = "\uE790", Info = "\uE946", History = "\uE81C", Shield = "\uEA18",
-            Filter = "\uE71C", ChevronDown = "\uE70D", Emoji = "\uE76E", Star = "\uE734", Globe = "\uE774",
+            Filter = "\uE71C", ChevronDown = "\uE70D", ChevronLeft = "\uE76B", ChevronRight = "\uE76C", Emoji = "\uE76E", Star = "\uE734", Globe = "\uE774",
             StarFilled = "\uE735", More = "\uE712", Open = "\uE8A7", Send = "\uE724", Terminal = "\uE756", App = "\uECAA",
             Maximize = "\uE922", Restore = "\uE923", Enter = "\uE751";
 
@@ -278,7 +278,7 @@ namespace SmartClipboard
 
     internal static class Fonts
     {
-        public static Font Ui, UiSmall, UiTab, UiSemi, Title, Mono, Card, CardLink, CodeLine, Shape, ShapeIcon, Headline, Logo, Sticker, TileMark, Tiny, Icon, IconSmall, IconLarge, EmojiFont, SymbolFont, SymbolLarge;
+        public static Font Ui, UiSmall, UiTab, UiSemi, Title, Mono, Card, CardLink, CodeLine, Shape, ShapeIcon, Headline, Logo, Sticker, TileMark, Tiny, Icon, IconSmall, IconLarge, EmojiFont, SymbolFont, SymbolLarge, ScriptFont, ScriptLarge;
         /// <summary>Rendered line heights. Font.Height ignores the display scale, so these are measured.</summary>
         public static int UiLine, MonoLine, CardLine;
         static FontScale currentScale = (FontScale)(-1);
@@ -309,7 +309,7 @@ namespace SmartClipboard
             Logo = new Font(heavy, zoom * 19f, FontStyle.Italic);
             Sticker = new Font(heavy, zoom * 9.5f, FontStyle.Italic);
             TileMark = new Font(heavy, zoom * 12f, FontStyle.Italic);
-            Shape = new Font(ui, zoom * 8.25f, FontStyle.Bold);
+            Shape = new Font(ui, zoom * 9f, FontStyle.Bold);
             Tiny = new Font(ui, zoom * 6.5f, FontStyle.Bold);
             string ic = Has("Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets";
             Icon = new Font(ic, zoom * 11f);
@@ -317,6 +317,8 @@ namespace SmartClipboard
             ShapeIcon = new Font(ic, zoom * 13f);
             IconLarge = new Font(ic, zoom * 30f);
             EmojiFont = new Font(Has("Segoe UI Emoji") ? "Segoe UI Emoji" : ui, zoom * (16f + delta));
+            ScriptLarge = new Font(ui, zoom * (19f + delta));
+            ScriptFont = new Font(ui, zoom * (14f + delta));
             SymbolLarge = new Font(Has("Segoe UI Symbol") ? "Segoe UI Symbol" : ui, zoom * (18f + delta));
             SymbolFont = new Font(Has("Segoe UI Symbol") ? "Segoe UI Symbol" : ui, zoom * (13.5f + delta));
         }
