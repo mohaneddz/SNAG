@@ -32,6 +32,8 @@ namespace SmartClipboard
         Bitmap logo;          // tinting the logo masks is slow, so the finished logo is kept while the window is visible
         bool logoPaused, logoLit;
         bool stale = true, jackHovered;
+        /// <summary>Wide windows keep the search field in this strip, with the stickers beside the window buttons.</summary>
+        public bool Wide;
 
         public HeaderScene(Form owner)
         {
@@ -45,11 +47,13 @@ namespace SmartClipboard
         public static int Height { get { return S(78); } }
         Rectangle Area { get { return new Rectangle(0, 0, owner.ClientSize.Width, Height); } }
         public Rectangle LogoRect { get { return new Rectangle(S(38), S(29), S(130), S(40)); } }
-        PointF JackCenter { get { return new PointF(owner.ClientSize.Width - F(32), F(52)); } }
+        PointF JackCenter { get { return new PointF(Right - F(32), F(Wide ? 48 : 52)); } }
         public Rectangle JackRect { get { PointF c = JackCenter; int r = S(19); return new Rectangle((int)c.X - r, (int)c.Y - r, r * 2, r * 2); } }
-        float StickersLeft { get { return Math.Max(LogoRect.Right + F(4), owner.ClientSize.Width - F(180)); } }
+        float Right { get { return owner.ClientSize.Width - (Wide ? F(200) : 0); } }
+        float StickersLeft { get { return Math.Max(LogoRect.Right + F(4), Right - F(180)); } }
+        public int StickersStart { get { return (int)StickersLeft; } }
 
-        PointF StickerCenter(Sticker s) { return new PointF(StickersLeft + F(s.X + s.Width / 2), F(42 + s.Y) - s.Lift.Value * F(4)); }
+        PointF StickerCenter(Sticker s) { return new PointF(StickersLeft + F(s.X + s.Width / 2), F((Wide ? 37 : 42) + s.Y) - s.Lift.Value * F(4)); }
 
         public void PokeJack()
         {
@@ -147,7 +151,7 @@ namespace SmartClipboard
             if (stale || !jack.Ready) RenderSolids(t);
             corner.Draw(g, 0, 0);
             float w = owner.ClientSize.Width;
-            dome.Draw(g, Math.Min(w * 0.42f, StickersLeft - F(24)), Height - S(46));
+            if (!Wide) dome.Draw(g, Math.Min(w * 0.42f, StickersLeft - F(24)), Height - S(46));
             if (logo == null || logoPaused != paused || logoLit != logoHovered)
             {
                 DropLogo();

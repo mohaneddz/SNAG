@@ -139,6 +139,8 @@ namespace SmartClipboard
             }
         }
 
+        protected override void OnResize(EventArgs e) { base.OnResize(e); ApplyTheme(); }
+
         public void ApplyTheme()
         {
             foreach (Tab t in tabs) t.Stale = true;
@@ -199,7 +201,7 @@ namespace SmartClipboard
             Theme t = Theme.Current;
             Graphics g = e.Graphics;
             g.Clear(t.Bg);
-            float radius = Radius;
+            float radius = Radius, lettering = Math.Max(1f, radius / S(29)); // tall bars get bigger labels too
             int side = (int)Math.Ceiling(radius * 1.2f + S(9)) * 2;
             for (int i = 0; i < tabs.Length; i++)
             {
@@ -228,10 +230,10 @@ namespace SmartClipboard
                 Color ink = Theme.Luma(tint) > 0.62 ? t.Ink : Color.White;
                 GraphicsState state = g.Save();
                 g.TranslateTransform(c.X + tab.LeanY.Value * S(5), y - tab.LeanX.Value * S(5) + tab.LabelDrop * radius);
-                g.ScaleTransform(scale, scale);
+                g.ScaleTransform(scale * lettering, scale * lettering);
                 g.RotateTransform(tab.Spin.Value * 6f);
-                Gfx.FreeText(g, tab.Icon, tab.IconIsText ? Fonts.Card : Fonts.ShapeIcon, ink, 0, -radius * 0.27f);
-                Gfx.FreeText(g, tab.Label, Fonts.Shape, ink, 0, radius * 0.27f);
+                Gfx.FreeText(g, tab.Icon, tab.IconIsText ? Fonts.Card : Fonts.ShapeIcon, ink, 0, -radius * 0.27f / lettering);
+                Gfx.FreeText(g, tab.Label, Fonts.Shape, ink, 0, radius * 0.27f / lettering);
                 g.Restore(state);
             }
             confetti.Paint(g, t);

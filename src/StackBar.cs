@@ -99,7 +99,7 @@ namespace SmartClipboard
             g.Clear(t.Bg);
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
-            int button = S(28), y = (Height - button) / 2, x = Width - S(6);
+            int button = S(Height > S(60) ? 34 : 28), y = (Height - button) / 2, x = Width - S(6);
             for (int i = 0; i < parts.Length; i++) parts[i] = Rectangle.Empty;
             if (sortShown) { x -= button; parts[SortPart] = new Rectangle(x, y, button, button); x -= S(5); }
             if (starShown) { x -= button; parts[StarPart] = new Rectangle(x, y, button, button); x -= S(5); }

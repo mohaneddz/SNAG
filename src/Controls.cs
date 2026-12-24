@@ -172,7 +172,6 @@ namespace SmartClipboard
             Box.TextChanged += (s, e) => { clear.Visible = Box.TextLength > 0; lens.Velocity += 5f; Motion.Wake(); Invalidate(); };
             Box.GotFocus += (s, e) => { glow.Target = 1; Motion.Wake(); Invalidate(); };
             Box.LostFocus += (s, e) => { glow.Target = 0; Motion.Wake(); Invalidate(); };
-            clear.GlyphFont = Fonts.IconSmall;
             clear.Visible = false;
             clear.Click += (s, e) => Box.Clear();
             Controls.Add(Box);
@@ -197,6 +196,7 @@ namespace SmartClipboard
         {
             BackColor = Theme.Current.Input;
             Box.Font = Fonts.Ui;
+            clear.GlyphFont = Fonts.IconSmall;
             Box.BackColor = Theme.Current.Input;
             Box.ForeColor = Theme.Current.Text;
             clear.BgOverride = Theme.Current.Input;

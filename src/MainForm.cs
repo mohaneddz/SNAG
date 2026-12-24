@@ -35,6 +35,8 @@ namespace SmartClipboard
         readonly FooterBar footer;
         readonly HeaderScene scene;
         readonly int[] modeFilters = new int[6];
+        readonly float displayScale;
+        float zoom = 1f;
         readonly GlyphButton btnAdd, btnTop, btnSettings, btnEnlarge, btnClose;
         readonly ToolTip tips = new ToolTip { ShowAlways = true, InitialDelay = 400 };
         readonly Worker worker = new Worker();
@@ -71,7 +73,7 @@ namespace SmartClipboard
         {
             startHidden = hidden;
             this.openSettingsOnStart = openSettingsOnStart;
-            using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) Theme.Scale = g.DpiX / 96f;
+            using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) Theme.Scale = displayScale = g.DpiX / 96f;
             settings = AppSettings.Load();
             Fonts.Init(settings.FontScale);
             Theme.Current = Theme.Build(settings);
@@ -102,9 +104,7 @@ namespace SmartClipboard
             btnTop = HeaderButton(Glyphs.Pin, "Keep on top", () => { settings.TopMost = !settings.TopMost; settings.Save(); ApplySettings(); });
             btnSettings = HeaderButton(Glyphs.Settings, "Settings (Ctrl+,)", OpenSettings);
             btnEnlarge = HeaderButton(Glyphs.Maximize, "Enlarge", ToggleEnlarge);
-            btnEnlarge.GlyphFont = Fonts.IconSmall;
             btnClose = HeaderButton(Glyphs.Close, "Hide (Esc / " + settings.HotkeyText + ")", HideWindow);
-            btnClose.GlyphFont = Fonts.IconSmall;
             preview = new PreviewForm(worker);
             zoomPopup = new ZoomPopup();
 
@@ -603,7 +603,8 @@ namespace SmartClipboard
 
         bool ApplySettings()
         {
-            Fonts.Init(settings.FontScale);
+            Fonts.Init(settings.FontScale, zoom);
+            SyncButtonFonts();
             Theme.Current = Theme.Build(settings);
             ToolStripManager.Renderer = new MenuRenderer(Theme.Current);
             BackColor = Theme.Current.Bg;
@@ -705,10 +706,72 @@ namespace SmartClipboard
 
         // ---------- layout & painting ----------
 
+        /// <summary>Large windows draw everything bigger, in steps so that dragging an edge doesn't rebuild the fonts all the time.</summary>
+        static float ZoomFor(float width, float height)
+        {
+            float fit = Math.Min(width / 1500f, height / 860f);
+            return Math.Max(1f, Math.Min(1.6f, (float)Math.Floor(fit * 10f + 0.01f) / 10f));
+        }
+
+        void ApplyZoom()
+        {
+            float wanted = ZoomFor(ClientSize.Width / displayScale, ClientSize.Height / displayScale);
+            if (wanted == zoom) return;
+            zoom = wanted;
+            if (settingsForm != null && !settingsForm.IsDisposed) settingsForm.Close(); // it was laid out for the old size
+            Theme.Scale = displayScale * zoom;
+            Fonts.Init(settings.FontScale, zoom);
+            Theme.Current = Theme.Build(settings);
+            SyncButtonFonts();
+            search.ApplyTheme();
+            scene.ApplyTheme();
+            modeBar.ApplyTheme();
+            footer.ApplyTheme();
+        }
+
+        void SyncButtonFonts()
+        {
+            foreach (var b in new[] { btnAdd, btnTop, btnSettings }) b.GlyphFont = Fonts.Icon;
+            foreach (var b in new[] { btnEnlarge, btnClose }) b.GlyphFont = Fonts.IconSmall;
+        }
+
         void LayoutUi()
         {
             if (search == null || btnClose == null) return;
+            ApplyZoom();
             int w = ClientSize.Width, h = ClientSize.Height;
+            bool wide = w >= S(1100);
+            scene.Wide = wide;
+            if (wide) LayoutWide(w); else LayoutTall(w);
+            footer.SetBounds(0, h - S(54), w, S(54));
+            var content = new Rectangle(0, stackBar.Bottom, w, Math.Max(0, footer.Top - stackBar.Bottom));
+            list.Bounds = content;
+            extrasPanel.Bounds = content;
+            gifPanel.Bounds = content;
+            list.Relayout();
+        }
+
+        /// <summary>Two rows: logo, search and buttons, then heading, tabs and filters.</summary>
+        void LayoutWide(int w)
+        {
+            int bs = S(34), x = w - S(12), middle = S(48);
+            foreach (var b in new[] { btnClose, btnEnlarge, btnSettings, btnTop, btnAdd })
+            {
+                x -= bs;
+                b.SetBounds(x, middle - bs / 2, bs, bs);
+                x -= S(2);
+            }
+            int side = Math.Max(scene.LogoRect.Right + S(30), w - scene.StickersStart + S(16)), sw = Math.Min(S(820), w - side * 2);
+            search.SetBounds((w - sw) / 2, middle - S(24), sw, S(48));
+
+            int row = S(100), tabs = Math.Min(S(690), w - S(290) * 2), fw = S(120), fh = S(34);
+            modeBar.SetBounds((w - tabs) / 2, HeaderHeight, tabs, row);
+            stackBar.SetBounds(0, HeaderHeight, modeBar.Selected != AppMode.Fancy ? w - fw - S(20) : w - S(14), row);
+            filters.SetBounds(w - fw - S(18), HeaderHeight + (row - fh) / 2, fw, fh);
+        }
+
+        void LayoutTall(int w)
+        {
             int bs = S(24), x = w - S(8);
             foreach (var b in new[] { btnClose, btnEnlarge, btnSettings, btnTop, btnAdd })
             {
@@ -722,11 +785,6 @@ namespace SmartClipboard
             bool showFilter = modeBar.Selected != AppMode.Fancy;
             stackBar.SetBounds(0, modeBar.Bottom, showFilter ? w - fw - S(14) : w - S(8), S(40));
             filters.SetBounds(w - fw - S(14), stackBar.Top + (stackBar.Height - fh) / 2, fw, fh);
-            footer.SetBounds(0, h - S(54), w, S(54));
-            var content = new Rectangle(0, stackBar.Bottom, w, Math.Max(0, footer.Top - stackBar.Bottom));
-            list.Bounds = content;
-            extrasPanel.Bounds = content;
-            gifPanel.Bounds = content;
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -824,7 +882,8 @@ namespace SmartClipboard
 
         void UpdateFooterHint()
         {
-            footer.SetHint(list.Visible ? null : gifPanel.Visible ? gifPanel.Hint : extrasPanel.Hint);
+            AppMode m = modeBar.Selected; // not Visible: that is false for every panel until the window is shown
+            footer.SetHint(m == AppMode.Clipboard ? null : m == AppMode.Gifs ? gifPanel.Hint : extrasPanel.Hint);
         }
 
         void SyncExtrasTabs()
@@ -1661,10 +1720,14 @@ namespace SmartClipboard
             bool searchEmpty = search.Box.TextLength == 0;
             switch (key)
             {
-                case Keys.Down: list.MoveCursor(1, shift); return true;
-                case Keys.Up: list.MoveCursor(-1, shift); return true;
-                case Keys.PageDown: list.MoveCursor(6, shift); return true;
-                case Keys.PageUp: list.MoveCursor(-6, shift); return true;
+                case Keys.Down: list.MoveRows(1, shift); return true;
+                case Keys.Up: list.MoveRows(-1, shift); return true;
+                case Keys.PageDown: list.MoveRows(6, shift); return true;
+                case Keys.PageUp: list.MoveRows(-6, shift); return true;
+                case Keys.Left:
+                case Keys.Right:
+                    if (searchEmpty && !ctrl && list.Visible && list.Columns > 1) { list.MoveCursor(key == Keys.Left ? -1 : 1, shift); return true; }
+                    break;
                 case Keys.Home:
                     if (ctrl || searchEmpty) { list.MoveCursor(-1000000, shift); return true; }
                     break;
