@@ -78,7 +78,7 @@ namespace SmartClipboard
                 Native.ReleaseCapture();
                 Native.SendMessage(Handle, 0x00A1, (IntPtr)Native.HTCAPTION, IntPtr.Zero);
             };
-            btnClose = new GlyphButton(Glyphs.Close);
+            btnClose = new GlyphButton(Glyphs.Close) { GlyphFont = Fonts.IconSmall };
             btnClose.Click += (o, e) => Close();
             header.Controls.Add(btnClose);
             header.Resize += (o, e) =>
@@ -648,9 +648,9 @@ namespace SmartClipboard
                 s.Density = CardDensity.Comfortable;
                 s.CornerStyle = CornerStyle.Rounded;
                 s.FontScale = FontScale.Normal;
-                s.ShowTypeStripe = true;
-                s.ShowCardBorders = true;
-                s.ShowBadges = true;
+                s.ShowTypeStripe = false;
+                s.ShowCardBorders = false;
+                s.ShowBadges = false;
                 s.ShowMetadata = true;
                 Changed(true);
             };

@@ -30,16 +30,25 @@ namespace SmartClipboard
         public event Action SelectionChanged;
         public Func<List<ClipItem>, DataObject> DragDataProvider;
 
+        /// <summary>Section title for an item; a header is drawn wherever it changes.</summary>
+        public Func<ClipItem, string> SectionOf;
+        public const string PinnedSection = "Pinned";
+
         readonly List<int> tops = new List<int>(), heights = new List<int>();
+        readonly List<string> headers = new List<string>();
+        readonly Dictionary<string, bool> wraps = new Dictionary<string, bool>(); // preview text -> needs two lines
+        int wrapWidth;
+        Font wrapFont;
         int contentHeight;
         float scroll, targetScroll;
         readonly Timer anim = new Timer { Interval = 15 };
-        readonly Timer toastTimer = new Timer { Interval = 1700 };
+        readonly Timer copiedTimer = new Timer { Interval = 1200 };
         readonly Timer holdTimer = new Timer { Interval = 240 };
         readonly ToolTip itemTips = new ToolTip { ShowAlways = true, InitialDelay = 350 };
         string lastTip = "";
-        string toastText;
-        bool toastSuccess, zooming;
+        public readonly Toast Toast;
+        ClipItem copied;
+        bool zooming;
         int hover = -1, hoverPart;   // hoverPart: 0 body, 1 copy/copy-path, 2 pin, 3 delete
         int anchor = -1, downIndex = -1, lastClickIndex = -1, lastClickTick;
         Point downPt;
@@ -54,7 +63,8 @@ namespace SmartClipboard
             SetStyle(ControlStyles.Selectable, false);
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             anim.Tick += (s, e) => Animate();
-            toastTimer.Tick += (s, e) => { toastTimer.Stop(); toastText = null; Invalidate(); };
+            Toast = new Toast(this);
+            copiedTimer.Tick += (s, e) => { copiedTimer.Stop(); copied = null; Invalidate(); };
             holdTimer.Tick += (s, e) =>
             {
                 holdTimer.Stop();
@@ -67,12 +77,12 @@ namespace SmartClipboard
             };
         }
 
-        public void ShowToast(string message, bool success = true)
+        /// <summary>Briefly swaps the item's icon for a check mark.</summary>
+        public void MarkCopied(ClipItem it)
         {
-            toastText = message;
-            toastSuccess = success;
-            toastTimer.Stop();
-            toastTimer.Start();
+            copied = it;
+            copiedTimer.Stop();
+            copiedTimer.Start();
             Invalidate();
         }
 
@@ -96,44 +106,61 @@ namespace SmartClipboard
 
         public void Relayout()
         {
-            tops.Clear(); heights.Clear();
+            tops.Clear(); heights.Clear(); headers.Clear();
+            int gap = Theme.Current != null && Theme.Current.ShowCardBorders ? S(6) : S(2);
             int y = S(2);
+            string section = null;
             foreach (var it in Items)
             {
+                string title = SectionOf != null ? SectionOf(it) : null;
+                bool starts = title != null && title != section;
+                section = title;
+                headers.Add(starts ? title : null);
+                if (starts) y += HeaderHeight + (tops.Count > 0 ? S(6) : 0);
                 int h = HeightOf(it);
                 tops.Add(y); heights.Add(h);
-                y += h + S(6);
+                y += h + gap;
             }
             contentHeight = y + S(4);
             ClampScroll();
             Invalidate();
         }
 
+        static int HeaderHeight { get { return S(26); } }
+        static int MetaHeight { get { return S(16); } }
+
         int HeightOf(ClipItem it)
         {
             bool hasMeta = Theme.Current == null || Theme.Current.ShowMetadata;
-            int metaTrim = hasMeta ? 0 : S(12);
-            switch (it.Kind)
-            {
-                case ClipKind.Image:
-                    if (Density == CardDensity.Compact) return S(60);
-                    if (Density == CardDensity.Expanded) return S(116) - metaTrim / 2;
-                    return S(92);
-                case ClipKind.Files:
-                    if (Density == CardDensity.Compact) return S(52);
-                    if (Density == CardDensity.Expanded) return S(90) - metaTrim / 2;
-                    return S(72);
-                default:
-                    if (Density == CardDensity.Compact) return S(46);
-                    if (Density == CardDensity.Expanded) return S(96) - metaTrim;
-                    if (it.TextKind == TextKind.Code || it.TextKind == TextKind.Json || it.TextKind == TextKind.Color) return S(72) - metaTrim;
-                    return S(70) - metaTrim;
-            }
+            if (it.Kind == ClipKind.Image) return IsCompact ? S(56) : Density == CardDensity.Expanded ? S(116) : S(84);
+            if (IsCompact) return hasMeta ? S(46) : S(36);
+            int pad = Density == CardDensity.Expanded ? S(14) : S(9);
+            return Math.Max(S(48), pad * 2 + TitleHeight(it) + (hasMeta ? S(3) + MetaHeight : 0));
         }
+
+        bool NeedsTwoLines(ClipItem it, bool mono)
+        {
+            string s = it.Preview;
+            if (mono) return s.IndexOf('\n') >= 0;
+            if (s.Length < 24) return false;
+            int width = TitleWidth(ItemWidth, S(10) + TileSize);
+            if (width != wrapWidth || wrapFont != Fonts.Ui) { wraps.Clear(); wrapWidth = width; wrapFont = Fonts.Ui; }
+            bool two;
+            if (!wraps.TryGetValue(s, out two))
+            {
+                two = TextRenderer.MeasureText(s, Fonts.Ui, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width > width;
+                wraps[s] = two;
+            }
+            return two;
+        }
+
+        int ItemWidth { get { return Width - S(14); } }
+        int TileSize { get { return IsCompact ? S(28) : S(34); } }
+        static int TitleWidth(int itemWidth, int visualRight) { return Math.Max(S(40), itemWidth - visualRight - S(12) - S(12)); }
 
         Rectangle ItemRect(int i)
         {
-            return new Rectangle(S(8), tops[i] - (int)Math.Round(scroll), Width - S(16), heights[i]);
+            return new Rectangle(S(7), tops[i] - (int)Math.Round(scroll), ItemWidth, heights[i]);
         }
 
         int HitTest(Point p)
@@ -148,18 +175,13 @@ namespace SmartClipboard
             return -1;
         }
 
-        Rectangle ButtonsRect(Rectangle r)
-        {
-            int bh = S(28), slot = S(26), gap = S(2);
-            int bw = slot * 3 + gap * 2 + S(6);
-            return new Rectangle(r.Right - S(8) - bw, r.Top + S(7), bw, bh);
-        }
-
+        /// <summary>Hover actions take the place of the timestamp, so the text never reflows under the pointer.</summary>
         Rectangle ActionButton(Rectangle r, int index)
         {
-            Rectangle b = ButtonsRect(r);
             int slot = S(26), gap = S(2);
-            return new Rectangle(b.X + S(3) + index * (slot + gap), b.Y + (b.Height - slot) / 2, slot, slot);
+            int x = r.Right - S(6) - (3 - index) * slot - (2 - index) * gap;
+            bool hasMeta = Theme.Current == null || Theme.Current.ShowMetadata;
+            return new Rectangle(x, hasMeta ? r.Bottom - S(3) - slot : r.Top + (r.Height - slot) / 2, slot, slot);
         }
 
         // ---------- scrolling ----------
@@ -191,7 +213,7 @@ namespace SmartClipboard
         public void EnsureVisible(int i)
         {
             if (i < 0 || i >= tops.Count) return;
-            int top = tops[i] - S(4), bottom = tops[i] + heights[i] + S(4);
+            int top = tops[i] - S(4) - (headers[i] != null ? HeaderHeight : 0), bottom = tops[i] + heights[i] + S(4);
             if (top < targetScroll) ScrollTo(top);
             else if (bottom > targetScroll + Height) ScrollTo(bottom - Height);
         }
@@ -211,7 +233,7 @@ namespace SmartClipboard
             ScrollTo(targetScroll - e.Delta / 120f * S(96));
         }
 
-        protected override void OnResize(EventArgs e) { base.OnResize(e); ClampScroll(); }
+        protected override void OnResize(EventArgs e) { base.OnResize(e); Relayout(); }
 
         // ---------- selection ----------
 
@@ -511,13 +533,15 @@ namespace SmartClipboard
             Theme t = Theme.Current;
             g.Clear(t.Bg);
 
-            if (Items.Count == 0) { PaintEmpty(g, t); PaintToast(g, t); return; }
+            if (Items.Count == 0) { PaintEmpty(g, t); Toast.Paint(g, t, 0); return; }
 
             for (int i = 0; i < Items.Count; i++)
             {
                 Rectangle r = ItemRect(i);
                 if (r.Bottom < 0) continue;
-                if (r.Top > Height) break;
+                if (r.Top - HeaderHeight > Height) break;
+                if (headers[i] != null)
+                    TextRenderer.DrawText(g, headers[i], Fonts.UiTab, new Rectangle(r.X + S(10), r.Y - HeaderHeight, r.Width - S(20), HeaderHeight), t.SubText, Gfx.Line);
                 PaintItem(g, t, i, r);
             }
 
@@ -526,25 +550,7 @@ namespace SmartClipboard
                 Rectangle th = ThumbRect();
                 Gfx.FillRound(g, overScrollbar || scrollDrag ? t.SubText : t.Track, th, th.Width / 2);
             }
-            PaintToast(g, t);
-        }
-
-        void PaintToast(Graphics g, Theme t)
-        {
-            if (string.IsNullOrEmpty(toastText)) return;
-            Size sz = TextRenderer.MeasureText(g, toastText, Fonts.UiSemi, Size.Empty, TextFormatFlags.NoPadding);
-            int padX = S(14), dotW = S(8), gap = S(8);
-            int w = Math.Min(Width - S(24), sz.Width + padX * 2 + dotW + gap);
-            int h = S(30);
-            var r = new Rectangle((Width - w) / 2, Height - h - S(10), w, h);
-            Gfx.FillRound(g, t.Dark ? Theme.Blend(t.Surface, Color.Black, 0.2f) : t.Surface, r, h / 2);
-            Gfx.DrawRound(g, t.Accent, r, h / 2, 1.25f);
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var br = new SolidBrush(toastSuccess ? t.Success : t.Accent))
-                g.FillEllipse(br, r.X + padX, r.Y + (h - dotW) / 2, dotW, dotW);
-            g.SmoothingMode = SmoothingMode.None;
-            var tr = new Rectangle(r.X + padX + dotW + gap, r.Y, r.Width - padX * 2 - dotW - gap, h);
-            TextRenderer.DrawText(g, toastText, Fonts.UiSemi, tr, t.Text, Gfx.Line);
+            Toast.Paint(g, t, 0);
         }
 
         void PaintEmpty(Graphics g, Theme t)
@@ -561,71 +567,40 @@ namespace SmartClipboard
             ClipItem it = Items[i];
             int selIndex = Selection.IndexOf(it);
             bool sel = selIndex >= 0, hov = i == hover, cur = KeyboardActive && i == CursorIndex;
-            Color fill = sel ? t.SurfaceSel : hov ? t.SurfaceHover : t.Surface;
-            int rad = t.CardRadius;
+            Color fill = sel ? t.SurfaceSel : hov ? t.SurfaceHover : cur || t.ShowCardBorders ? t.Surface : t.Bg;
 
-            Gfx.FillRound(g, fill, r, rad);
-            if (sel) Gfx.DrawRound(g, t.Accent, r, rad, Math.Max(1.5f, 1.5f * Theme.Scale));
-            else if (cur) Gfx.DrawRound(g, Theme.Blend(fill, t.Accent, 0.7f), r, rad, Math.Max(1.5f, 1.5f * Theme.Scale));
-            else if (t.ShowCardBorders || !t.Dark) Gfx.DrawRound(g, t.Border, r, rad, 1f);
+            if (fill != t.Bg) Gfx.FillRound(g, fill, r, t.CardRadius);
+            if (cur) Gfx.DrawRound(g, Theme.Blend(fill, t.Accent, 0.45f), r, t.CardRadius, Math.Max(1f, Theme.Scale));
+            else if (t.ShowCardBorders) Gfx.DrawRound(g, t.Border, r, t.CardRadius, 1f);
 
-            Color tc = t.TypeColor(it);
             if (t.ShowTypeStripe)
             {
-                int sw = S(3), sh = Math.Max(S(16), r.Height - S(18));
-                var sr = new Rectangle(r.Left + S(4), r.Top + (r.Height - sh) / 2, sw, sh);
-                Gfx.FillRound(g, sel || it.Pinned ? t.Accent : tc, sr, sw / 2);
+                int sw = S(3), sh = Math.Max(S(16), r.Height - S(22));
+                Gfx.FillRound(g, sel || it.Pinned ? t.Accent : t.TypeColor(it), new Rectangle(r.Left + S(3), r.Top + (r.Height - sh) / 2, sw, sh), sw / 2);
             }
 
-            // Visual on the left: glyph tile, color swatch, image or file thumbnail
-            Rectangle vis = VisualRect(it, r, t.ShowTypeStripe);
-            PaintVisual(g, t, it, vis, fill);
-
-            int tx = vis.Right + S(11);
-            int rightPad = hov ? S(96) : (it.Pinned ? S(28) : S(12));
-            int metaH = t.ShowMetadata ? S(16) : 0;
-            int topPad = IsCompact ? S(6) : S(9);
-            int titleH = Math.Max(S(18), r.Height - topPad - (t.ShowMetadata ? metaH + S(10) : topPad));
-            var titleR = new Rectangle(tx, r.Top + topPad, Math.Max(S(40), r.Right - rightPad - tx), titleH);
-            PaintTitle(g, t, it, titleR);
-
-            if (t.ShowMetadata)
+            Rectangle vis = VisualRect(it, r);
+            if (it == copied)
             {
-                var metaR = new Rectangle(tx, r.Bottom - S(7) - metaH, Math.Max(S(40), r.Right - S(12) - tx), metaH);
-                int mx = metaR.X;
-                if (t.ShowBadges)
-                {
-                    string badge = !string.IsNullOrEmpty(it.Label) ? it.Label : it.KindLabel;
-                    Color bc = !string.IsNullOrEmpty(it.Label) ? t.Accent : tc;
-                    Size bsz = TextRenderer.MeasureText(g, badge, Fonts.UiSmall, Size.Empty, TextFormatFlags.NoPadding);
-                    int bw = Math.Min(metaR.Width / 2, bsz.Width + S(10));
-                    var br = new Rectangle(mx, metaR.Y, bw, metaH);
-                    Gfx.FillRound(g, Theme.Blend(fill, bc, t.Dark ? 0.22f : 0.14f), br, t.SmallRadius);
-                    TextRenderer.DrawText(g, badge, Fonts.UiSmall, br, bc, Gfx.Center | TextFormatFlags.EndEllipsis);
-                    mx += bw + S(7);
-                }
-                var parts = new List<string>();
-                if (!t.ShowBadges)
-                {
-                    if (!string.IsNullOrEmpty(it.Label)) parts.Add(it.Label);
-                    parts.Add(it.KindLabel);
-                }
-                if (!string.IsNullOrEmpty(it.Meta)) parts.Add(it.Meta);
-                if (!string.IsNullOrEmpty(it.Source)) parts.Add(it.Source);
-                if (t.ShowBadges && it.Uses > 1) parts.Add("\u00D7" + it.Uses);
-                parts.Add(ShellInfo.TimeAgo(it.Time));
-                string meta = string.Join("  \u00B7  ", parts.ToArray());
-                var textMetaR = new Rectangle(mx, metaR.Y, Math.Max(0, metaR.Right - mx), metaH);
-                TextRenderer.DrawText(g, meta, Fonts.UiSmall, textMetaR, t.SubText, Gfx.Line);
+                Gfx.FillRound(g, t.Accent, vis, t.SmallRadius);
+                Gfx.Glyph(g, Glyphs.Check, Fonts.Icon, t.AccentText, vis);
             }
+            else PaintVisual(g, t, it, vis, fill);
 
-            if (it.Pinned && !hov)
-                Gfx.Glyph(g, Glyphs.Pin, Fonts.IconSmall, t.Accent, new Rectangle(r.Right - S(26), r.Top + S(6), S(18), S(18)));
+            int tx = vis.Right + S(12);
+            int titleW = TitleWidth(r.Width, vis.Right - r.Left);
+            int metaH = t.ShowMetadata ? MetaHeight : 0;
+            int textH = TitleHeight(it);
+            int blockH = textH + (t.ShowMetadata ? S(3) + metaH : 0);
+            int top = r.Top + (r.Height - blockH) / 2;
+            if (hov && !t.ShowMetadata) titleW = Math.Max(S(40), ActionButton(r, 0).Left - S(6) - tx);
+            PaintTitle(g, t, it, new Rectangle(tx, top, titleW, textH));
+            if (t.ShowMetadata) PaintMeta(g, t, it, new Rectangle(tx, top + textH + S(3), r.Right - S(12) - tx, metaH), fill, hov ? ActionButton(r, 0).Left - S(6) : 0);
 
             if (sel)
             {
                 // Selection order badge — this is the order multi-paste uses.
-                var b = new Rectangle(r.Left + S(3), r.Top + S(3), S(18), S(18));
+                var b = new Rectangle(vis.Left - S(5), vis.Top - S(5), S(18), S(18));
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 using (var br = new SolidBrush(t.Accent)) g.FillEllipse(br, b);
                 g.SmoothingMode = SmoothingMode.None;
@@ -634,40 +609,74 @@ namespace SmartClipboard
 
             if (hov && !overScrollbar)
             {
-                Rectangle br = ButtonsRect(r);
-                Gfx.FillRound(g, t.Bg, br, br.Height / 2);
-                Gfx.DrawRound(g, t.Border, br, br.Height / 2, 1f);
-                Rectangle cpy = ActionButton(r, 0), pin = ActionButton(r, 1), del = ActionButton(r, 2);
-                if (hoverPart == 1) Gfx.FillRound(g, t.SurfaceHover, cpy, cpy.Height / 2);
-                if (hoverPart == 2) Gfx.FillRound(g, t.SurfaceHover, pin, pin.Height / 2);
-                if (hoverPart == 3) Gfx.FillRound(g, t.SurfaceHover, del, del.Height / 2);
-                Gfx.Glyph(g, Glyphs.Copy, Fonts.IconSmall, hoverPart == 1 ? t.Accent : (it.HasPaths ? tc : t.SubText), cpy);
-                Gfx.Glyph(g, it.Pinned ? Glyphs.Unpin : Glyphs.Pin, Fonts.IconSmall, it.Pinned || hoverPart == 2 ? t.Accent : t.SubText, pin);
-                Gfx.Glyph(g, Glyphs.Delete, Fonts.IconSmall, hoverPart == 3 ? t.Danger : t.SubText, del);
+                if (hoverPart > 0) Gfx.FillRound(g, Theme.Blend(fill, t.Text, 0.10f), ActionButton(r, hoverPart - 1), t.SmallRadius);
+                Gfx.Glyph(g, Glyphs.Copy, Fonts.IconSmall, hoverPart == 1 ? t.Text : t.SubText, ActionButton(r, 0));
+                Gfx.Glyph(g, it.Pinned ? Glyphs.Unpin : Glyphs.Pin, Fonts.IconSmall, hoverPart == 2 ? t.Text : it.Pinned ? t.Accent : t.SubText, ActionButton(r, 1));
+                Gfx.Glyph(g, Glyphs.Delete, Fonts.IconSmall, hoverPart == 3 ? t.Danger : t.SubText, ActionButton(r, 2));
             }
         }
 
-        Rectangle VisualRect(ClipItem it, Rectangle r, bool hasStripe)
+        /// <summary>"Link · Chrome" on the left, time on the right. rightEdge is non-zero when the hover actions replace the time.</summary>
+        void PaintMeta(Graphics g, Theme t, ClipItem it, Rectangle r, Color fill, int rightEdge)
         {
-            int left = r.Left + (hasStripe ? S(12) : S(10));
-            int pad = S(10);
+            Color sub = fill == t.SurfaceSel ? Theme.Blend(t.SubText, t.Text, 0.4f) : t.SubText;
+            int right = rightEdge;
+            if (rightEdge == 0)
+            {
+                string time = ShellInfo.TimeAgo(it.Time);
+                int tw = TextRenderer.MeasureText(g, time, Fonts.UiSmall, Size.Empty, TextFormatFlags.NoPadding).Width;
+                TextRenderer.DrawText(g, time, Fonts.UiSmall, new Rectangle(r.Right - tw, r.Y, tw + S(2), r.Height), sub, Gfx.Line);
+                right = r.Right - tw - S(8);
+                if (it.Pinned && (SectionOf == null || SectionOf(it) != PinnedSection))
+                {
+                    Gfx.Glyph(g, Glyphs.Pin, Fonts.IconSmall, t.Accent, new Rectangle(right - S(12), r.Y, S(14), r.Height));
+                    right -= S(20);
+                }
+            }
+
+            int x = r.X;
+            bool labeled = !string.IsNullOrEmpty(it.Label);
+            if (labeled || t.ShowBadges)
+            {
+                string badge = labeled ? it.Label : it.KindLabel;
+                int bw = Math.Min(r.Width / 2, TextRenderer.MeasureText(g, badge, Fonts.UiSmall, Size.Empty, TextFormatFlags.NoPadding).Width + S(12));
+                var br = new Rectangle(x, r.Y, bw, r.Height);
+                Gfx.FillRound(g, Theme.Blend(fill, labeled ? t.Accent : t.Text, labeled ? 0.18f : 0.09f), br, Math.Min(t.SmallRadius, S(5)));
+                TextRenderer.DrawText(g, badge, Fonts.UiSmall, br, labeled ? t.Accent : sub, Gfx.Center | TextFormatFlags.EndEllipsis);
+                x += bw + S(7);
+            }
+            var parts = new List<string>();
+            if (it.Kind == ClipKind.Image) { if (it.ImageW > 0) parts.Add(it.ImageW + " \u00D7 " + it.ImageH); }
+            else if (!labeled && !t.ShowBadges) parts.Add(it.KindLabel);
+            if (!string.IsNullOrEmpty(it.Meta)) parts.Add(it.Meta);
+            if (!string.IsNullOrEmpty(it.Source)) parts.Add(it.Source);
+            if (t.ShowBadges && it.Uses > 1) parts.Add("\u00D7" + it.Uses);
+            TextRenderer.DrawText(g, string.Join("  \u00B7  ", parts.ToArray()), Fonts.UiSmall, new Rectangle(x, r.Y, Math.Max(0, right - x), r.Height), sub, Gfx.Line);
+        }
+
+        /// <summary>Height of the title block, matching what HeightOf reserved for it.</summary>
+        int TitleHeight(ClipItem it)
+        {
+            if (IsCompact) return S(18);
+            if (it.Kind == ClipKind.Image) return S(18);
+            if (it.Kind == ClipKind.Files || it.TextKind == TextKind.Color) return S(36);
+            bool mono = it.TextKind == TextKind.Code || it.TextKind == TextKind.Json;
+            return (mono ? Fonts.MonoLine : Fonts.UiLine) * (NeedsTwoLines(it, mono) ? 2 : 1);
+        }
+
+        Rectangle VisualRect(ClipItem it, Rectangle r)
+        {
             if (it.Kind == ClipKind.Image)
             {
-                int h = r.Height - pad * 2;
-                return new Rectangle(left, r.Top + pad, (int)(h * 1.4), h);
+                int h = r.Height - S(18);
+                return new Rectangle(r.Left + S(10), r.Top + S(9), (int)(h * 1.4), h);
             }
-            if (it.Kind == ClipKind.Files)
-            {
-                int h = r.Height - pad * 2;
-                return new Rectangle(left, r.Top + pad, h, h);
-            }
-            int s = IsCompact ? S(28) : S(36);
-            return new Rectangle(left, r.Top + (IsCompact ? (r.Height - s) / 2 : pad), s, s);
+            int s = TileSize;
+            return new Rectangle(r.Left + S(10), r.Top + (r.Height - s) / 2, s, s);
         }
 
         void PaintVisual(Graphics g, Theme t, ClipItem it, Rectangle vis, Color fill)
         {
-            Color tc = t.TypeColor(it);
             int rad = t.SmallRadius;
             if (it.Kind == ClipKind.Text && it.TextKind == TextKind.Color)
             {
@@ -687,7 +696,7 @@ namespace SmartClipboard
                     Gfx.FillRound(g, Theme.Blend(fill, t.Bg, 0.6f), vis, rad);
                     Gfx.DrawImage(g, it.Thumb, vis, rad, true, null);
                 }
-                else Gfx.DrawImage(g, it.Thumb, Rectangle.Inflate(vis, -S(4), -S(4)), 0, false, null);
+                else Gfx.DrawImage(g, it.Thumb, Rectangle.Inflate(vis, -S(2), -S(2)), 0, false, null);
 
                 if (it.Kind == ClipKind.Files && it.Group == FileGroup.Video)
                 {
@@ -701,8 +710,8 @@ namespace SmartClipboard
             }
             else
             {
-                Gfx.FillRound(g, Theme.Blend(fill, tc, t.Dark ? 0.16f : 0.12f), vis, rad);
-                Gfx.Glyph(g, Glyphs.For(it), Fonts.Icon, tc, vis);
+                Gfx.FillRound(g, Theme.Blend(fill, t.Text, 0.07f), vis, rad);
+                Gfx.Glyph(g, Glyphs.For(it), Fonts.Icon, t.SubText, vis);
             }
 
             if (it.Kind == ClipKind.Files && it.Files.Length > 1)
@@ -727,27 +736,23 @@ namespace SmartClipboard
             }
             if (it.Kind == ClipKind.Image)
             {
-                string dims = it.ImageW > 0 ? it.ImageW + " \u00D7 " + it.ImageH : "";
                 string title = !string.IsNullOrEmpty(it.Label) ? it.Label : "Image";
                 TextRenderer.DrawText(g, title, Fonts.UiSemi, new Rectangle(r.X, r.Y, r.Width, S(18)), t.Text, Gfx.Line);
-                if (!IsCompact)
-                    TextRenderer.DrawText(g, dims, Fonts.UiSmall, new Rectangle(r.X, r.Y + S(20), r.Width, S(16)), t.SubText, Gfx.Line);
                 return;
             }
             switch (it.TextKind)
             {
                 case TextKind.Code:
                 case TextKind.Json:
-                    TextRenderer.DrawText(g, it.Preview, Fonts.Mono, r, t.Text,
-                        (IsCompact ? Gfx.Line : TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis) | TextFormatFlags.ExpandTabs);
+                    string[] lines = it.Preview.Split('\n');
+                    int lh = IsCompact ? r.Height : Fonts.MonoLine;
+                    for (int n = 0; n < lines.Length && (n + 1) * lh <= r.Height; n++)
+                        TextRenderer.DrawText(g, lines[n], Fonts.Mono, new Rectangle(r.X, r.Y + n * lh, r.Width, lh), t.Text, Gfx.Line);
                     break;
                 case TextKind.Color:
                     TextRenderer.DrawText(g, it.Text.Trim(), Fonts.UiSemi, new Rectangle(r.X, r.Y, r.Width, S(18)), t.Text, Gfx.Line);
                     if (!IsCompact)
                         TextRenderer.DrawText(g, TextTools.ColorAs(it.Swatch, "RGB"), Fonts.UiSmall, new Rectangle(r.X, r.Y + S(20), r.Width, S(16)), t.SubText, Gfx.Line);
-                    break;
-                case TextKind.Link:
-                    TextRenderer.DrawText(g, it.Preview, Fonts.Ui, r, t.TypeColor(it), IsCompact ? Gfx.Line : Gfx.Wrap);
                     break;
                 default:
                     TextRenderer.DrawText(g, it.Preview, Fonts.Ui, r, t.Text, IsCompact ? Gfx.Line : Gfx.Wrap);

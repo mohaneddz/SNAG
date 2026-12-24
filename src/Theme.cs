@@ -47,40 +47,40 @@ namespace SmartClipboard
                 ShowTypeStripe = s.ShowTypeStripe,
                 ShowBadges = s.ShowBadges,
                 ShowMetadata = s.ShowMetadata,
-                CardRadius = s.CornerStyle == CornerStyle.Sharp ? S(3) : s.CornerStyle == CornerStyle.Pill ? S(13) : S(8),
-                SmallRadius = s.CornerStyle == CornerStyle.Sharp ? S(2) : s.CornerStyle == CornerStyle.Pill ? S(9) : S(6)
+                CardRadius = s.CornerStyle == CornerStyle.Sharp ? S(3) : s.CornerStyle == CornerStyle.Pill ? S(15) : S(10),
+                SmallRadius = s.CornerStyle == CornerStyle.Sharp ? S(2) : s.CornerStyle == CornerStyle.Pill ? S(11) : S(7)
             };
 
             switch (mode)
             {
                 case ThemeMode.Midnight:
-                    t.Bg = C(0x0B0D12); t.HeaderBg = C(0x11141C); t.Surface = C(0x161A24); t.Border = C(0x282E3F);
-                    t.Text = C(0xF0F4FC); t.SubText = C(0x8D97AC); t.Input = C(0x141822); t.Danger = C(0xFF6B6B);
+                    t.Bg = C(0x08090C); t.HeaderBg = C(0x08090C); t.Surface = C(0x12141B); t.Border = C(0x1F2330);
+                    t.Text = C(0xF0F4FC); t.SubText = C(0x8D97AC); t.Input = C(0x12141B); t.Danger = C(0xFF6B6B);
                     t.Success = C(0x4ADE80); t.Track = C(0x3D465C);
                     break;
                 case ThemeMode.Nord:
-                    t.Bg = C(0x242933); t.HeaderBg = C(0x2A303C); t.Surface = C(0x2E3440); t.Border = C(0x434C5E);
-                    t.Text = C(0xECEFF4); t.SubText = C(0xA5B1C6); t.Input = C(0x2B303B); t.Danger = C(0xBF616A);
+                    t.Bg = C(0x242933); t.HeaderBg = C(0x242933); t.Surface = C(0x2D333F); t.Border = C(0x3A4252);
+                    t.Text = C(0xECEFF4); t.SubText = C(0xA5B1C6); t.Input = C(0x2D333F); t.Danger = C(0xBF616A);
                     t.Success = C(0xA3BE8C); t.Track = C(0x4C566A);
                     break;
                 case ThemeMode.Dracula:
-                    t.Bg = C(0x191A24); t.HeaderBg = C(0x20222F); t.Surface = C(0x252736); t.Border = C(0x3B3E54);
-                    t.Text = C(0xF8F8F2); t.SubText = C(0x9FA8C7); t.Input = C(0x21222C); t.Danger = C(0xFF5555);
+                    t.Bg = C(0x191A24); t.HeaderBg = C(0x191A24); t.Surface = C(0x232533); t.Border = C(0x313449);
+                    t.Text = C(0xF8F8F2); t.SubText = C(0x9FA8C7); t.Input = C(0x232533); t.Danger = C(0xFF5555);
                     t.Success = C(0x50FA7B); t.Track = C(0x4D526D);
                     break;
                 case ThemeMode.WarmLight:
-                    t.Bg = C(0xF5F1EB); t.HeaderBg = C(0xEDE7DD); t.Surface = C(0xFFFDF9); t.Border = C(0xDFD7CA);
-                    t.Text = C(0x241F1A); t.SubText = C(0x6E655B); t.Input = C(0xFFFDF9); t.Danger = C(0xC42B1C);
+                    t.Bg = C(0xFBF8F3); t.HeaderBg = C(0xFBF8F3); t.Surface = C(0xF2EDE4); t.Border = C(0xE6DED1);
+                    t.Text = C(0x241F1A); t.SubText = C(0x6E655B); t.Input = C(0xF2EDE4); t.Danger = C(0xC42B1C);
                     t.Success = C(0x15803D); t.Track = C(0xC2B8A8);
                     break;
                 case ThemeMode.Light:
-                    t.Bg = C(0xF3F3F5); t.HeaderBg = C(0xEAECEF); t.Surface = C(0xFFFFFF); t.Border = C(0xDFDFE4);
-                    t.Text = C(0x1B1B1E); t.SubText = C(0x5E6068); t.Input = C(0xFFFFFF); t.Danger = C(0xC42B1C);
+                    t.Bg = C(0xFCFCFD); t.HeaderBg = C(0xFCFCFD); t.Surface = C(0xF3F3F6); t.Border = C(0xE4E4EA);
+                    t.Text = C(0x1B1B1E); t.SubText = C(0x5E6068); t.Input = C(0xF3F3F6); t.Danger = C(0xC42B1C);
                     t.Success = C(0x0F7B0F); t.Track = C(0xBDBDC4);
                     break;
                 default: // Dark
-                    t.Bg = C(0x1B1C20); t.HeaderBg = C(0x212328); t.Surface = C(0x27292F); t.Border = C(0x383B44);
-                    t.Text = C(0xF3F4F6); t.SubText = C(0x9CA0AB); t.Input = C(0x22242A); t.Danger = C(0xFF6B6B);
+                    t.Bg = C(0x131316); t.HeaderBg = C(0x131316); t.Surface = C(0x1D1D21); t.Border = C(0x2A2A30);
+                    t.Text = C(0xF3F4F6); t.SubText = C(0x92929D); t.Input = C(0x1D1D21); t.Danger = C(0xFF6B6B);
                     t.Success = C(0x4ADE80); t.Track = C(0x525663);
                     break;
             }
@@ -96,8 +96,8 @@ namespace SmartClipboard
 
             t.AccentText = Luma(t.Accent) > 0.55 ? Color.Black : Color.White;
             t.Success = t.Accent;
-            t.SurfaceHover = dark ? Blend(t.Surface, Color.White, 0.06f) : Blend(t.Surface, t.Accent, 0.05f);
-            t.SurfaceSel = Blend(t.Surface, t.Accent, dark ? 0.22f : 0.13f);
+            t.SurfaceHover = Blend(t.Surface, t.Text, 0.055f);
+            t.SurfaceSel = Blend(t.Surface, t.Accent, dark ? 0.20f : 0.15f);
             return t;
         }
 
@@ -230,7 +230,9 @@ namespace SmartClipboard
 
     internal static class Fonts
     {
-        public static Font Ui, UiSmall, UiSemi, Title, Mono, Icon, IconSmall, IconLarge, EmojiFont, SymbolFont;
+        public static Font Ui, UiSmall, UiTab, UiSemi, Title, Mono, Icon, IconSmall, IconLarge, EmojiFont, SymbolFont;
+        /// <summary>Rendered line heights. Font.Height ignores the display scale, so these are measured.</summary>
+        public static int UiLine, MonoLine;
         static FontScale currentScale = (FontScale)(-1);
 
         public static void Init(FontScale scale = FontScale.Normal)
@@ -243,8 +245,11 @@ namespace SmartClipboard
             Ui = new Font(ui, 9.75f + delta);
             UiSmall = new Font(ui, 8.25f + delta * 0.7f);
             UiSemi = semi != null ? new Font(semi, 9.75f + delta) : new Font(ui, 9.75f + delta, FontStyle.Bold);
+            UiTab = semi != null ? new Font(semi, 8.75f + delta * 0.7f) : new Font(ui, 8.75f + delta * 0.7f);
             Title = semi != null ? new Font(semi, 10.5f + delta * 0.5f) : new Font(ui, 10.5f + delta * 0.5f, FontStyle.Bold);
             Mono = new Font(Has("Cascadia Mono") ? "Cascadia Mono" : "Consolas", 9f + delta);
+            UiLine = TextRenderer.MeasureText("Ag", Ui, Size.Empty, TextFormatFlags.NoPadding).Height;
+            MonoLine = TextRenderer.MeasureText("Ag", Mono, Size.Empty, TextFormatFlags.NoPadding).Height;
             string ic = Has("Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets";
             Icon = new Font(ic, 11f);
             IconSmall = new Font(ic, 8.5f);
@@ -361,7 +366,23 @@ namespace SmartClipboard
     {
         readonly Theme t;
 
+        static readonly bool RoundsMenus = Environment.OSVersion.Version.Build >= 22000;
+
         public MenuRenderer(Theme t) : base(new MenuColors(t)) { this.t = t; RoundedEdges = false; }
+
+        protected override void InitializeItem(ToolStripItem item)
+        {
+            base.InitializeItem(item);
+            if (item is ToolStripMenuItem) item.Padding = new Padding(0, Theme.S(4), 0, Theme.S(4));
+        }
+
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+        {
+            if (!RoundsMenus || !(e.ToolStrip is ToolStripDropDown)) { base.OnRenderToolStripBorder(e); return; }
+            // Windows 11 draws the rounded outline itself.
+            Native.SetDwm(e.ToolStrip.Handle, Native.DWMWA_WINDOW_CORNER_PREFERENCE, 2);
+            Native.SetDwm(e.ToolStrip.Handle, Native.DWMWA_BORDER_COLOR, Theme.ColorRef(t.Border));
+        }
 
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
         {

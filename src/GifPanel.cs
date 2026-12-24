@@ -69,11 +69,13 @@ namespace SmartClipboard
         int TopBarHeight { get { return S(34); } }
         int FooterHeight { get { return S(24); } }
 
+        public readonly Toast Toast;
         public int ItemCount { get { return entries.Count; } }
 
         public GifPanel(AppSettings settings)
         {
             this.settings = settings;
+            Toast = new Toast(this);
             Cursor = Cursors.Default;
             animTimer.Tick += (s, e) =>
             {
@@ -720,8 +722,7 @@ namespace SmartClipboard
             Theme t = Theme.Current;
             Color fill = primary ? (hovered ? Theme.Blend(t.Accent, t.Text, 0.12f) : t.Accent) : (hovered ? t.SurfaceHover : t.Surface);
             Gfx.FillRound(g, fill, r, t.SmallRadius);
-            if (!primary) Gfx.DrawRound(g, hovered ? t.Accent : t.Border, r, t.SmallRadius, 1f);
-            TextRenderer.DrawText(g, text, Fonts.UiSmall, r, primary ? t.AccentText : t.Text, Gfx.Center);
+            TextRenderer.DrawText(g, text, Fonts.UiTab, r, primary ? t.AccentText : t.Text, Gfx.Center);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -762,7 +763,8 @@ namespace SmartClipboard
                     {
                         TextRenderer.DrawText(g, ge.Loading ? "Loading…" : "GIF", Fonts.UiSmall, r, t.SubText, Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
                     }
-                    Gfx.DrawRound(g, hov ? t.Accent : t.Border, r, t.SmallRadius, hov ? 1.8f : 1f);
+                    if (hov) Gfx.DrawRound(g, t.Accent, r, t.SmallRadius, 2f * Theme.Scale);
+                    else if (t.ShowCardBorders) Gfx.DrawRound(g, t.Border, r, t.SmallRadius, 1f);
 
                     if (ge.IsLocal)
                     {
@@ -792,9 +794,9 @@ namespace SmartClipboard
 
             // Footer hint
             int fy = Height - FooterHeight;
-            using (var p = new Pen(t.Border)) g.DrawLine(p, S(8), fy, Width - S(8), fy);
             string foot = !string.IsNullOrEmpty(statusMsg) ? statusMsg : (ClickPastes ? "Click a GIF to paste" : "Click a GIF to copy") + "  ·  Right-click for URL or save";
             TextRenderer.DrawText(g, foot, Fonts.UiSmall, new Rectangle(S(10), fy, Math.Max(0, Width - S(20)), FooterHeight), t.SubText, Gfx.Line);
+            Toast.Paint(g, t, FooterHeight);
         }
 
         protected override void Dispose(bool disposing)

@@ -17,6 +17,44 @@ namespace SmartClipboard
         protected static int S(int v) { return Theme.S(v); }
     }
 
+    /// <summary>Short status message painted over the bottom of whichever panel is showing.</summary>
+    internal class Toast
+    {
+        readonly Control owner;
+        readonly Timer timer = new Timer { Interval = 1700 };
+        string text;
+        bool success;
+
+        public Toast(Control owner)
+        {
+            this.owner = owner;
+            timer.Tick += (s, e) => { timer.Stop(); text = null; owner.Invalidate(); };
+        }
+
+        public void Show(string message, bool ok)
+        {
+            text = message;
+            success = ok;
+            timer.Stop();
+            timer.Start();
+            owner.Invalidate();
+        }
+
+        public void Paint(Graphics g, Theme t, int bottomInset)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            int padX = Theme.S(14), icon = Theme.S(16), gap = Theme.S(7), h = Theme.S(34);
+            Size sz = TextRenderer.MeasureText(g, text, Fonts.UiSemi, Size.Empty, TextFormatFlags.NoPadding);
+            int w = Math.Min(owner.Width - Theme.S(24), sz.Width + padX * 2 + icon + gap);
+            var r = new Rectangle((owner.Width - w) / 2, owner.Height - bottomInset - h - Theme.S(10), w, h);
+            // Inverted against the window so it reads as a layer above the list.
+            Gfx.FillRound(g, t.Text, r, h / 2);
+            Gfx.Glyph(g, success ? Glyphs.Check : Glyphs.Info, Fonts.IconSmall, t.Bg, new Rectangle(r.X + padX, r.Y, icon, h));
+            int tx = r.X + padX + icon + gap;
+            TextRenderer.DrawText(g, text, Fonts.UiSemi, new Rectangle(tx, r.Y, r.Right - padX - tx + Theme.S(4), h), t.Bg, Gfx.Line);
+        }
+    }
+
     internal class GlyphButton : FlatControl
     {
         string glyph;
@@ -47,7 +85,11 @@ namespace SmartClipboard
     {
         public readonly TextBox Box = new TextBox();
         readonly GlyphButton clear = new GlyphButton(Glyphs.Clear);
-        string placeholder = "Search clipboard, apps, or labels…";
+        string placeholder = "Search clips…";
+        int rightInset;
+
+        /// <summary>Room kept free on the right for the filter that sits inside the field.</summary>
+        public int RightInset { set { if (rightInset != value) { rightInset = value; PerformLayout(); } } }
 
         public SearchBox()
         {
@@ -92,9 +134,9 @@ namespace SmartClipboard
         protected override void OnLayout(LayoutEventArgs e)
         {
             base.OnLayout(e);
-            int cb = Height - S(10);
-            clear.Bounds = new Rectangle(Width - cb - S(5), S(5), cb, cb);
-            Box.Left = S(34);
+            int cb = S(26);
+            clear.Bounds = new Rectangle(Width - rightInset - cb - S(6), (Height - cb) / 2, cb, cb);
+            Box.Left = S(38);
             Box.Width = clear.Left - Box.Left - S(4);
             Box.Top = (Height - Box.Height) / 2;
         }
@@ -107,30 +149,45 @@ namespace SmartClipboard
             Graphics g = e.Graphics;
             g.Clear(Parent != null ? Parent.BackColor : t.Bg);
             var r = new Rectangle(0, 0, Width, Height);
-            int rad = t.SmallRadius;
-            Gfx.FillRound(g, t.Input, r, rad);
-            Gfx.DrawRound(g, Box.Focused ? t.Accent : t.Border, r, rad, Box.Focused ? 1.5f : 1f);
-            Gfx.Glyph(g, Glyphs.Search, Fonts.IconSmall, Box.Focused ? t.Accent : t.SubText, new Rectangle(S(8), 0, S(22), Height));
+            Gfx.FillRound(g, t.Input, r, t.CardRadius);
+            if (Box.Focused) Gfx.DrawRound(g, Theme.Blend(t.Input, t.Accent, 0.55f), r, t.CardRadius, 1f);
+            Gfx.Glyph(g, Glyphs.Search, Fonts.IconSmall, Box.Focused ? t.Text : t.SubText, new Rectangle(S(11), 0, S(22), Height));
         }
     }
 
     internal enum AppMode { Clipboard, Emoji, Kaomoji, Symbols, Gifs, Fancy }
 
-    /// <summary>Compact segmented mode switcher for Clipboard, Emoji, Kaomoji, Symbols, GIFs, and Fancy Text.</summary>
+    /// <summary>Tab strip with a sliding highlight for Clipboard, Emoji, Kaomoji, Symbols, GIFs, and Fancy Text.</summary>
     internal class ModeBar : FlatControl
     {
         public static readonly string[] Labels = { "Clips", "Emoji", "Kaomoji", "Symbols", "GIFs", "Fancy" };
         public AppMode Selected = AppMode.Clipboard;
         public event Action Changed;
         readonly List<Rectangle> tabs = new List<Rectangle>();
+        readonly Timer slide = new Timer { Interval = 15 };
+        float thumbX = -1;
         int hover = -1;
 
-        public ModeBar() { Height = S(32); Cursor = Cursors.Hand; }
+        public ModeBar()
+        {
+            Height = S(32);
+            Cursor = Cursors.Hand;
+            slide.Tick += (s, e) =>
+            {
+                float d = tabs[(int)Selected].X - thumbX;
+                if (Math.Abs(d) < 0.6f) { thumbX = tabs[(int)Selected].X; slide.Stop(); }
+                else thumbX += d * 0.35f;
+                Invalidate();
+            };
+        }
+
+        protected override void OnResize(EventArgs e) { base.OnResize(e); thumbX = -1; }
 
         public void Select(AppMode mode)
         {
             if (Selected == mode) return;
             Selected = mode;
+            if (tabs.Count > 0) slide.Start();
             Invalidate();
             if (Changed != null) Changed();
         }
@@ -145,15 +202,20 @@ namespace SmartClipboard
         void Measure()
         {
             tabs.Clear();
-            int pad = S(3);
-            int innerW = Math.Max(0, Width - pad * 2);
-            int innerH = Math.Max(0, Height - pad * 2);
-            int n = Labels.Length;
-            for (int i = 0; i < n; i++)
+            // Share the spare width equally so long labels keep the same breathing room as short ones.
+            var widths = new int[Labels.Length];
+            int total = 0;
+            for (int i = 0; i < widths.Length; i++)
             {
-                int x1 = pad + (innerW * i) / n;
-                int x2 = pad + (innerW * (i + 1)) / n;
-                tabs.Add(new Rectangle(x1, pad, Math.Max(1, x2 - x1), innerH));
+                widths[i] = TextRenderer.MeasureText(Labels[i], Fonts.UiTab, Size.Empty, TextFormatFlags.NoPadding).Width;
+                total += widths[i];
+            }
+            float spare = Math.Max(0, Width - total) / (float)widths.Length, x = 0;
+            foreach (int w in widths)
+            {
+                int left = (int)Math.Round(x);
+                x += w + spare;
+                tabs.Add(new Rectangle(left, 0, Math.Max(1, (int)Math.Round(x) - left), Height));
             }
         }
 
@@ -180,22 +242,21 @@ namespace SmartClipboard
             Graphics g = e.Graphics;
             g.Clear(Parent != null ? Parent.BackColor : t.Bg);
             Measure();
-            var outer = new Rectangle(0, 0, Width, Height);
-            Gfx.FillRound(g, t.Input, outer, t.SmallRadius);
-            Gfx.DrawRound(g, t.Border, outer, t.SmallRadius, 1f);
+            Rectangle thumb = tabs[(int)Selected];
+            if (thumbX < 0) thumbX = thumb.X;
+            thumb.X = (int)Math.Round(thumbX);
+            Gfx.FillRound(g, t.SurfaceSel, thumb, t.SmallRadius);
             for (int i = 0; i < tabs.Count; i++)
             {
                 Rectangle r = tabs[i];
                 bool sel = i == (int)Selected;
-                int rad = Math.Max(S(2), t.SmallRadius - S(2));
-                if (sel) Gfx.FillRound(g, t.Accent, r, rad);
-                else if (i == hover) Gfx.FillRound(g, t.SurfaceHover, r, rad);
-                TextRenderer.DrawText(g, Labels[i], sel ? Fonts.UiSmall : Fonts.UiSmall, r, sel ? t.AccentText : (i == hover ? t.Text : t.SubText), Gfx.Center);
+                if (!sel && i == hover) Gfx.FillRound(g, t.Surface, r, t.SmallRadius);
+                TextRenderer.DrawText(g, Labels[i], Fonts.UiTab, r, sel || i == hover ? t.Text : t.SubText, Gfx.Center);
             }
         }
     }
 
-    /// <summary>Dropdown selector control replacing filter pills (works for clipboard filters and extra categories).</summary>
+    /// <summary>Dropdown selector that sits inside the right end of the search field (works for clipboard filters and extra categories).</summary>
     internal class FilterSelector : FlatControl
     {
         public static readonly string[] ClipLabels = { "All", "Text", "Code", "Images", "Files", "Links", "Pinned" };
@@ -296,13 +357,10 @@ namespace SmartClipboard
         {
             Theme t = Theme.Current;
             Graphics g = e.Graphics;
-            g.Clear(Parent != null ? Parent.BackColor : t.Bg);
+            g.Clear(t.Input);
             var r = new Rectangle(0, 0, Width, Height);
             bool active = Selected > 0;
-            Color fill = menuOpen ? t.SurfaceHover : active ? t.SurfaceSel : (hover ? t.SurfaceHover : t.Input);
-            Color border = (menuOpen || active || hover) ? t.Accent : t.Border;
-            Gfx.FillRound(g, fill, r, t.SmallRadius);
-            Gfx.DrawRound(g, border, r, t.SmallRadius, (menuOpen || active) ? 1.5f : 1f);
+            if (active || menuOpen || hover) Gfx.FillRound(g, active ? t.SurfaceSel : t.SurfaceHover, r, t.SmallRadius);
 
             string glyph = (glyphs != null && Selected >= 0 && Selected < glyphs.Length) ? glyphs[Selected] : Glyphs.Filter;
             int gx = S(8), gw = S(18);
@@ -313,7 +371,7 @@ namespace SmartClipboard
 
             int tx = gx + gw + S(3);
             var tr = new Rectangle(tx, 0, Math.Max(0, Width - tx - cw - S(6)), Height);
-            TextRenderer.DrawText(g, CurrentLabel, active ? Fonts.UiSemi : Fonts.UiSmall, tr, t.Text, Gfx.Line);
+            TextRenderer.DrawText(g, CurrentLabel, Fonts.UiTab, tr, active || hover ? t.Text : t.SubText, Gfx.Line);
         }
     }
 
@@ -364,13 +422,13 @@ namespace SmartClipboard
                 if (Paused) defs.Add(new Btn { Text = "Resume", Primary = true, Click = () => Fire(ResumeClicked) });
             }
 
-            int h = S(30), x = Width - S(10), y = (Height - h) / 2;
+            int h = S(28), x = Width - S(7), y = (Height - h) / 2;
             for (int i = defs.Count - 1; i >= 0; i--)
             {
-                int w = TextRenderer.MeasureText(g, defs[i].Text, Fonts.UiSemi, Size.Empty, TextFormatFlags.NoPadding).Width + S(20);
+                int w = TextRenderer.MeasureText(g, defs[i].Text, Fonts.UiTab, Size.Empty, TextFormatFlags.NoPadding).Width + S(20);
                 x -= w;
                 defs[i].R = new Rectangle(x, y, w, h);
-                x -= S(6);
+                x -= S(4);
             }
             buttons.AddRange(defs);
         }
@@ -399,7 +457,7 @@ namespace SmartClipboard
             Theme t = Theme.Current;
             Graphics g = e.Graphics;
             g.Clear(t.HeaderBg);
-            using (var p = new Pen(t.Border)) g.DrawLine(p, 0, 0, Width, 0);
+            using (var p = new Pen(t.Border)) g.DrawLine(p, S(9), 0, Width - S(9), 0);
             LayoutButtons(g);
 
             int textRight = buttons.Count > 0 ? buttons[0].R.Left - S(8) : Width - S(12);
@@ -415,8 +473,8 @@ namespace SmartClipboard
             else
             {
                 string s = TotalCount == 1 ? "1 item" : TotalCount + " items";
-                Size sz = TextRenderer.MeasureText(g, s, Fonts.UiSemi, Size.Empty, TextFormatFlags.NoPadding);
-                TextRenderer.DrawText(g, s, Fonts.UiSemi, tr, t.Text, Gfx.Line);
+                Size sz = TextRenderer.MeasureText(g, s, Fonts.UiSmall, Size.Empty, TextFormatFlags.NoPadding);
+                TextRenderer.DrawText(g, s, Fonts.UiSmall, tr, t.SubText, Gfx.Line);
                 if (tr.Width - sz.Width > S(50))
                 {
                     var hr = new Rectangle(tr.X + sz.Width + S(10), 0, tr.Width - sz.Width - S(10), Height);
@@ -427,10 +485,9 @@ namespace SmartClipboard
             for (int i = 0; i < buttons.Count; i++)
             {
                 Btn b = buttons[i];
-                Color fill = b.Primary ? (i == hover ? Theme.Blend(t.Accent, t.Text, 0.12f) : t.Accent) : (i == hover ? t.SurfaceHover : t.Surface);
+                Color fill = b.Primary ? (i == hover ? Theme.Blend(t.Accent, t.Text, 0.12f) : t.Accent) : (i == hover ? t.SurfaceHover : t.HeaderBg);
                 Gfx.FillRound(g, fill, b.R, t.SmallRadius);
-                if (!b.Primary) Gfx.DrawRound(g, t.Border, b.R, t.SmallRadius, 1f);
-                TextRenderer.DrawText(g, b.Text, Fonts.UiSemi, b.R, b.Primary ? t.AccentText : t.Text, Gfx.Center);
+                TextRenderer.DrawText(g, b.Text, Fonts.UiTab, b.R, b.Primary ? t.AccentText : i == hover || SelectedCount > 0 ? t.Text : t.SubText, Gfx.Center);
             }
         }
     }
