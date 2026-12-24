@@ -8,7 +8,7 @@ using System.Windows.Forms;
 namespace SmartClipboard
 {
     /// <summary>
-    /// Owner-drawn, virtualized history list. Never takes keyboard focus on its own, so clicking
+    /// Owner-drawn, virtualized history list that flows into columns when it is wide. Never takes keyboard focus on its own, so clicking
     /// an item leaves the app you are typing in focused and the paste lands there.
     /// </summary>
     internal class ClipList : FlatControl, IAnimated
@@ -35,7 +35,8 @@ namespace SmartClipboard
         public Func<ClipItem, string> SectionOf;
         public const string PinnedSection = "Pinned", TodaySection = "Today";
 
-        readonly List<int> tops = new List<int>(), heights = new List<int>();
+        readonly List<int> tops = new List<int>(), heights = new List<int>(), columnOf = new List<int>();
+        int columns = 1, cardWidth;
         readonly List<string> headers = new List<string>();
         readonly Dictionary<string, bool> wraps = new Dictionary<string, bool>(); // preview text -> needs two lines
         int wrapWidth;
@@ -56,6 +57,7 @@ namespace SmartClipboard
         {
             public readonly Spring Heat = new Spring(0, 260f, 24f);     // 0 resting card, 1 lit up
             public readonly Spring Shift = new Spring(0, 190f, 19f);    // offset from its slot while the list reorders
+            public readonly Spring Slide = new Spring(0, 190f, 19f);    // the same, sideways
             public readonly Spring Squash = new Spring(0, 420f, 14f);
         }
 
@@ -111,30 +113,38 @@ namespace SmartClipboard
 
         public void SetItems(List<ClipItem> items)
         {
-            var oldTops = new Dictionary<ClipItem, float>();
-            for (int i = 0; i < Items.Count && i < tops.Count; i++)
-            {
-                float top = tops[i] - scroll;
-                if (top > Height * 1.5f) break;
-                oldTops[Items[i]] = top + ShiftOf(Items[i]);
-            }
+            Dictionary<ClipItem, PointF> before = Positions();
             ClipItem cur = CursorItem;
             Items = items;
-            int before = Selection.Count;
+            int selected = Selection.Count;
             Selection.RemoveAll(x => !items.Contains(x));
             CursorIndex = cur != null ? items.IndexOf(cur) : -1;
             if (CursorIndex < 0 && KeyboardActive && items.Count > 0) CursorIndex = 0;
             if (anchor >= items.Count) anchor = -1;
             hover = -1;
             Relayout();
-            Glide(oldTops);
-            if (before != Selection.Count) RaiseSelection();
+            Glide(before);
+            if (selected != Selection.Count) RaiseSelection();
         }
 
-        float ShiftOf(ClipItem it)
+        /// <summary>Where every card on or near the screen is drawn right now.</summary>
+        Dictionary<ClipItem, PointF> Positions()
+        {
+            var at = new Dictionary<ClipItem, PointF>();
+            for (int i = 0; i < Items.Count && i < tops.Count; i++)
+            {
+                Rectangle r = ItemRect(i);
+                if (r.Top > Height * 1.5f) break;
+                PointF shift = ShiftOf(Items[i]);
+                at[Items[i]] = new PointF(r.X + shift.X, r.Y + shift.Y);
+            }
+            return at;
+        }
+
+        PointF ShiftOf(ClipItem it)
         {
             CardMotion m;
-            return motions.TryGetValue(it, out m) ? m.Shift.Value : 0;
+            return motions.TryGetValue(it, out m) ? new PointF(m.Slide.Value, m.Shift.Value) : PointF.Empty;
         }
 
         CardMotion MotionOf(ClipItem it)
@@ -145,19 +155,24 @@ namespace SmartClipboard
         }
 
         /// <summary>Starts every visible card where it was before the change and lets it spring into its new slot.</summary>
-        void Glide(Dictionary<ClipItem, float> oldTops)
+        void Glide(Dictionary<ClipItem, PointF> before)
         {
             if (!Motion.Running || !Motion.Enabled) return;
             for (int i = 0; i < Items.Count; i++)
             {
-                float top = tops[i] - scroll, old;
+                float top = tops[i] - scroll;
+                PointF old;
                 if (top > Height) break;
                 if (top + heights[i] < 0) continue;
                 CardMotion m = MotionOf(Items[i]);
-                if (enterPending) m.Shift.Value = Height * 0.45f + i * S(34);
-                else if (oldTops.TryGetValue(Items[i], out old)) m.Shift.Value = Math.Max(-Height, Math.Min(Height, old - top));
+                if (enterPending) m.Shift.Value = Height * 0.45f + i / columns * S(34) + columnOf[i] * S(60);
+                else if (before.TryGetValue(Items[i], out old))
+                {
+                    m.Shift.Value = Math.Max(-Height, Math.Min(Height, old.Y - top));
+                    m.Slide.Value = old.X - ItemRect(i).X;
+                }
                 else m.Shift.Value = i == 0 ? -heights[i] - S(20) : S(46);
-                m.Shift.Target = 0;
+                m.Shift.Target = m.Slide.Target = 0;
             }
             enterPending = false;
             Motion.Wake();
@@ -167,7 +182,7 @@ namespace SmartClipboard
         public void PlayEntrance()
         {
             enterPending = true;
-            Glide(new Dictionary<ClipItem, float>());
+            Glide(new Dictionary<ClipItem, PointF>());
             Invalidate();
         }
 
@@ -175,9 +190,11 @@ namespace SmartClipboard
 
         public void Relayout()
         {
-            tops.Clear(); heights.Clear(); headers.Clear();
-            int gap = IsCompact ? S(5) : S(7);
-            int y = S(8);
+            tops.Clear(); heights.Clear(); headers.Clear(); columnOf.Clear();
+            int gap = IsCompact ? S(5) : S(7), room = Width - S(29);
+            columns = Math.Max(1, (room + ColumnGap) / (S(MinCardWidth) + ColumnGap));
+            cardWidth = (room - ColumnGap * (columns - 1)) / columns;
+            int y = S(8), rowHeight = 0, column = 0;
             string section = null;
             foreach (var it in Items)
             {
@@ -186,16 +203,31 @@ namespace SmartClipboard
                 bool starts = title != null && title != section && !(section == null && title == TodaySection);
                 section = title;
                 headers.Add(starts ? title : null);
+                if (tops.Count > 0 && (starts || column == columns))
+                {
+                    CloseRow(column, rowHeight);
+                    y += rowHeight + gap;
+                    rowHeight = column = 0;
+                }
                 if (starts) y += HeaderHeight + (tops.Count > 0 ? S(6) : 0);
                 int h = HeightOf(it);
-                tops.Add(y); heights.Add(h);
-                y += h + gap;
+                rowHeight = Math.Max(rowHeight, h);
+                tops.Add(y); heights.Add(h); columnOf.Add(column++);
             }
-            contentHeight = y + S(26);
+            CloseRow(column, rowHeight);
+            contentHeight = y + rowHeight + gap + S(26);
             ClampScroll();
             Invalidate();
         }
 
+        /// <summary>Stretches the last cards to the height of the tallest one beside them.</summary>
+        void CloseRow(int count, int height)
+        {
+            for (int i = heights.Count - count; i < heights.Count; i++) heights[i] = height;
+        }
+
+        const int MinCardWidth = 360;
+        static int ColumnGap { get { return S(9); } }
         static int HeaderHeight { get { return S(26); } }
         static int MetaHeight { get { return S(16); } }
 
@@ -233,7 +265,7 @@ namespace SmartClipboard
             return two;
         }
 
-        int ItemWidth { get { return Width - S(29); } }
+        int ItemWidth { get { return cardWidth; } }
         int TileSize { get { return IsCompact ? S(28) : S(38); } }
 
         /// <summary>Where the text starts: after the tile, the divider and, for pictures, the thumbnail.</summary>
@@ -255,7 +287,7 @@ namespace SmartClipboard
 
         Rectangle ItemRect(int i)
         {
-            return new Rectangle(S(11), tops[i] - (int)Math.Round(scroll), ItemWidth, heights[i]);
+            return new Rectangle(S(11) + columnOf[i] * (cardWidth + ColumnGap), tops[i] - (int)Math.Round(scroll), ItemWidth, heights[i]);
         }
 
         int HitTest(Point p)
@@ -321,7 +353,7 @@ namespace SmartClipboard
 
         public bool Step(float dt)
         {
-            bool moving = confetti.Step(dt);
+            bool moving = confetti.Step(dt);   // anything that needs the whole list redrawn
             float d = targetScroll - scroll;
             if (d != 0)
             {
@@ -337,17 +369,29 @@ namespace SmartClipboard
 
             int lit = LitIndex;
             List<ClipItem> settled = null;
+            bool cardsMoving = false;
             foreach (var pair in motions)
             {
                 CardMotion m = pair.Value;
                 m.Heat.Target = lit >= 0 && lit < Items.Count && Items[lit] == pair.Key ? 1f : 0f;
-                bool busy = m.Heat.Step(dt) | m.Shift.Step(dt) | m.Squash.Step(dt);
-                moving |= busy;
+                bool travels = m.Shift.Step(dt) | m.Slide.Step(dt), busy = m.Heat.Step(dt) | m.Squash.Step(dt) | travels;
+                moving |= travels;
+                cardsMoving |= busy;
+                if (busy && !moving) InvalidateCard(Items.IndexOf(pair.Key));
                 if (!busy && m.Heat.Value == 0) (settled ?? (settled = new List<ClipItem>())).Add(pair.Key);
             }
             if (settled != null) foreach (ClipItem it in settled) motions.Remove(it);
             if (moving || (Items.Count == 0 && Motion.AmbientFrame)) Invalidate();
-            return moving;
+            return moving || cardsMoving;
+        }
+
+        /// <summary>Redraws one card and its glow. A full window of cards is too much to repaint for every hover.</summary>
+        void InvalidateCard(int i)
+        {
+            if (i < 0 || i >= tops.Count) return;
+            Rectangle r = ItemRect(i);
+            r.Inflate(S(12), S(12));
+            Invalidate(r);
         }
 
         public void ReleaseGraphics()
@@ -403,7 +447,14 @@ namespace SmartClipboard
             ScrollTo(targetScroll - e.Delta / 120f * S(96));
         }
 
-        protected override void OnResize(EventArgs e) { base.OnResize(e); Relayout(); }
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            Dictionary<ClipItem, PointF> before = Positions();
+            int had = columns;
+            Relayout();
+            if (columns != had) Glide(before);
+        }
 
         // ---------- selection ----------
 
@@ -469,18 +520,42 @@ namespace SmartClipboard
             Invalidate();
         }
 
+        public int Columns { get { return columns; } }
+
+        /// <summary>Up or down by whole rows, keeping to the same column where the row is long enough.</summary>
+        public void MoveRows(int rows, bool extend)
+        {
+            int at = CursorIndex, dir = Math.Sign(rows);
+            if (columns == 1 || at < 0 || at >= tops.Count) { MoveCursor(rows, extend); return; }
+            int column = columnOf[at];
+            for (int n = Math.Abs(rows); n > 0; n--)
+            {
+                int next = at;
+                while (next >= 0 && next < tops.Count && tops[next] == tops[at]) next += dir;
+                if (next < 0 || next >= tops.Count) break;
+                int row = tops[next];
+                while (next > 0 && tops[next - 1] == row) next--;
+                while (next + 1 < tops.Count && tops[next + 1] == row && columnOf[next] < column) next++;
+                at = next;
+            }
+            if (at != CursorIndex) MoveCursor(at - CursorIndex, extend);
+        }
+
         // ---------- mouse ----------
 
         void SetHover(int idx, Part part)
         {
             if (idx == hover && part == hoverPart) return;
             bool itemChanged = idx != hover;
+            InvalidateCard(hover);
+            InvalidateCard(LitIndex);
             hover = idx; hoverPart = part;
+            InvalidateCard(hover);
+            InvalidateCard(LitIndex);
             Cursor = idx >= 0 ? Cursors.Hand : Cursors.Default;
             UpdateHoverTooltip(idx, part);
             if (idx >= 0 && Motion.Running) MotionOf(Items[idx]);
             Motion.Wake();
-            Invalidate();
             if (itemChanged && HoverChanged != null)
                 HoverChanged(idx >= 0 ? Items[idx] : null, idx >= 0 ? RectangleToScreen(ItemRect(idx)) : Rectangle.Empty);
         }
@@ -720,7 +795,8 @@ namespace SmartClipboard
                 for (int i = 0; i < Items.Count; i++)
                 {
                     Rectangle r = ItemRect(i);
-                    r.Y += (int)Math.Round(ShiftOf(Items[i]));
+                    PointF shift = ShiftOf(Items[i]);
+                    r.Offset((int)Math.Round(shift.X), (int)Math.Round(shift.Y));
                     if (r.Top - HeaderHeight > Height)
                     {
                         if (tops[i] - scroll > Height) break;
@@ -728,7 +804,8 @@ namespace SmartClipboard
                     }
                     if (r.Bottom < 0) continue;
                     if (pass == 0 && headers[i] != null)
-                        TextRenderer.DrawText(g, headers[i], Fonts.UiTab, new Rectangle(r.X + S(10), r.Y - HeaderHeight, r.Width - S(20), HeaderHeight), t.SubText, Gfx.Line);
+                        TextRenderer.DrawText(g, headers[i], Fonts.UiTab, new Rectangle(S(21), r.Y - HeaderHeight, Width - S(50), HeaderHeight), t.SubText, Gfx.Line);
+                    if (!e.ClipRectangle.IntersectsWith(Rectangle.Inflate(r, S(12), S(12)))) continue;
                     if ((i == lit) == (pass == 1)) PaintItem(g, t, i, r, i == lit);
                 }
 
@@ -912,7 +989,11 @@ namespace SmartClipboard
         Rectangle VisualRect(ClipItem it, Rectangle r)
         {
             int s = TileSize;
-            if (HasPicture(it) && ItemWidth < S(400)) return new Rectangle(r.Left + S(8), r.Top + S(8), PictureWidth(r.Height), r.Height - S(16));
+            if (HasPicture(it) && ItemWidth < S(400))
+            {
+                int h = HeightOf(it);
+                return new Rectangle(r.Left + S(8), r.Top + (r.Height - h) / 2 + S(8), PictureWidth(h), h - S(16));
+            }
             return new Rectangle(r.Left + S(9), r.Top + (r.Height - s) / 2, s, s);
         }
 
