@@ -175,10 +175,10 @@ namespace SmartClipboard
     /// </summary>
     internal class FooterBar : FlatControl, IAnimated
     {
-        const int Dots = 3;
+        const int MaxDots = 7;
 
         public event Action PasteClicked, PlainClicked, CopyPathsClicked, ClearClicked, ResumeClicked;
-        /// <summary>Raised with 0, 0.5 or 1 when a scroll dot is clicked.</summary>
+        /// <summary>Raised with a scroll position from 0 to 1 when a dot is clicked.</summary>
         public event Action<float> JumpRequested;
 
         class Btn { public Rectangle R; public string Text; public bool Primary; public Action Click; }
@@ -186,7 +186,7 @@ namespace SmartClipboard
         readonly List<Btn> buttons = new List<Btn>();
         readonly PuffySurface leftBlob = new PuffySurface(), rightBlob = new PuffySurface();
         readonly Spring position = new Spring(0, 240f, 17f), swell = new Spring(0, 160f, 9f);
-        int selectedCount, hover = -1;
+        int selectedCount, hover = -1, dots = 1;
         bool allFiles, paused, showDots = true, stale = true;
         string hint = "";
 
@@ -211,10 +211,12 @@ namespace SmartClipboard
             Invalidate();
         }
 
-        /// <summary>Scroll position of the list, 0 to 1.</summary>
-        public void SetScroll(float fraction)
+        /// <summary>Scroll position of the list, 0 to 1, and its length in screens. One dot per screen, up to MaxDots.</summary>
+        public void SetScroll(float fraction, int screens)
         {
-            float target = (float)Math.Round(fraction * (Dots - 1));
+            int wanted = Math.Max(1, Math.Min(MaxDots, screens));
+            float target = (float)Math.Round(fraction * (wanted - 1));
+            if (wanted != dots) { dots = wanted; hover = -1; Invalidate(); }
             if (target == position.Target) return;
             position.Target = target;
             Motion.Wake();
@@ -268,10 +270,11 @@ namespace SmartClipboard
             else if (paused) buttons.Add(new Btn { Text = "Resume capture", Primary = true, Click = () => Fire(ResumeClicked) });
             else if (showDots)
             {
-                int spot = S(16), left = (Width - spot * Dots) / 2;
-                for (int i = 0; i < Dots; i++)
+                if (dots < 2) return; // everything already fits
+                int spot = S(16), left = (Width - spot * dots) / 2;
+                for (int i = 0; i < dots; i++)
                 {
-                    float fraction = i / (float)(Dots - 1);
+                    float fraction = i / (float)(dots - 1);
                     buttons.Add(new Btn { R = new Rectangle(left + i * spot, (Height - spot) / 2, spot, spot), Click = () => { if (JumpRequested != null) JumpRequested(fraction); } });
                 }
                 return;
@@ -342,7 +345,7 @@ namespace SmartClipboard
         void PaintDots(Graphics g, Theme t)
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            for (int i = 0; i < Dots; i++)
+            for (int i = 0; i < buttons.Count; i++)
             {
                 float near = Math.Max(0f, 1f - Math.Abs(position.Value - i)), size = S(6) + S(3) * near + (i == hover ? S(2) : 0);
                 Rectangle r = buttons[i].R;

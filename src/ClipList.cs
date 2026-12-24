@@ -28,7 +28,7 @@ namespace SmartClipboard
         public event Action<ClipItem, Rectangle> HoverChanged;          // item (or null), screen rect
         public event Action<ClipItem, Rectangle> ZoomChanged;           // hold-to-zoom item (or null), screen rect
         public event Action SelectionChanged;
-        public event Action<float> Scrolled;                          // 0 at the top, 1 at the end
+        public event Action<float, int> Scrolled;                     // 0 at the top to 1 at the end, and how many screens of cards there are
         public Func<List<ClipItem>, DataObject> DragDataProvider;
 
         /// <summary>Section title for an item; a header is drawn wherever it changes.</summary>
@@ -217,6 +217,7 @@ namespace SmartClipboard
             CloseRow(column, rowHeight);
             contentHeight = y + rowHeight + gap + S(26);
             ClampScroll();
+            RaiseScrolled();
             Invalidate();
         }
 
@@ -412,7 +413,7 @@ namespace SmartClipboard
 
         void RaiseScrolled()
         {
-            if (Scrolled != null) Scrolled(MaxScroll <= 0 ? 0 : scroll / MaxScroll);
+            if (Scrolled != null) Scrolled(MaxScroll <= 0 ? 0 : scroll / MaxScroll, MaxScroll <= 0 || Height <= 0 ? 1 : (int)Math.Ceiling(contentHeight / (float)Height));
         }
 
         public void ScrollToFraction(float fraction) { ScrollTo(MaxScroll * fraction); }
