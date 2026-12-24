@@ -1,3 +1,17 @@
+# SNAG 2.0.0
+
+- **SNAG Pop look**: puffy 3D tabs, blobs and stickers, drawn and animated in code, that react to the pointer.
+- **Clearer tabs**: a sliding 3D bar and 3D dashes mark the current tab.
+- **Enlarged layout**: cards flow into columns, and tabs, buttons and picker grids grow with the window.
+- **345 kaomojis** (up from 170), with new Greet, Dance, Sleepy, Food and Magic categories.
+- **Superscript, subscript and formula text** in Fancy, plus Superscript, Subscript, Fractions and Numbers in Symbols.
+- **Click to copy** by default; pasting on click is in Settings, Pasting.
+- **Scrollable category row** with arrows, and footer dots that match the number of results.
+- **Less memory while hidden**: about 0.3 to 1.4 MB in Task Manager, down from about 12 MB.
+- **Fixed** a slow memory leak when switching tabs.
+
+---
+
 # Smart Clipboard — `mohaned` Branch Changelog
 
 Summary of all features, UI overhauls, bug fixes, and tooling added on the `mohaned` branch (23 commits, 18 files changed, zero external dependencies).

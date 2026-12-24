@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 
 namespace SmartClipboard
@@ -15,97 +16,168 @@ namespace SmartClipboard
         }
 
         protected static int S(int v) { return Theme.S(v); }
+
+        /// <summary>Hands the outermost strip of the window back to the form so it can still be grabbed to resize.</summary>
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == Native.WM_NCHITTEST && Parent is MainForm)
+            {
+                long lp = m.LParam.ToInt64();
+                Point p = Parent.PointToClient(new Point((short)(lp & 0xFFFF), (short)((lp >> 16) & 0xFFFF)));
+                int edge = S(5);
+                if (p.X < edge || p.Y < edge || p.X >= Parent.ClientSize.Width - edge || p.Y >= Parent.ClientSize.Height - edge)
+                {
+                    m.Result = (IntPtr)(-1); // HTTRANSPARENT
+                    return;
+                }
+            }
+            base.WndProc(ref m);
+        }
     }
 
-    /// <summary>Short status message painted over the bottom of whichever panel is showing.</summary>
-    internal class Toast
+    /// <summary>Status sticker that bounces up over the bottom of whichever panel is showing.</summary>
+    internal class Toast : IAnimated
     {
         readonly Control owner;
         readonly Timer timer = new Timer { Interval = 1700 };
+        readonly Spring rise = new Spring(0, 320f, 19f);
         string text;
         bool success;
 
         public Toast(Control owner)
         {
             this.owner = owner;
-            timer.Tick += (s, e) => { timer.Stop(); text = null; owner.Invalidate(); };
+            timer.Tick += (s, e) => { timer.Stop(); rise.Target = 0; Motion.Wake(); if (!Motion.Running) Clear(); };
+            Motion.Add(this);
         }
 
         public void Show(string message, bool ok)
         {
             text = message;
             success = ok;
+            rise.Target = 1;
             timer.Stop();
             timer.Start();
+            Motion.Wake();
             owner.Invalidate();
         }
+
+        void Clear() { text = null; rise.Snap(0); }
+
+        public bool Step(float dt)
+        {
+            if (text == null || !rise.Step(dt)) return false;
+            if (rise.Target == 0 && rise.Value < 0.02f) Clear();
+            owner.Invalidate();
+            return true;
+        }
+
+        public void ReleaseGraphics() { timer.Stop(); Clear(); }
 
         public void Paint(Graphics g, Theme t, int bottomInset)
         {
             if (string.IsNullOrEmpty(text)) return;
-            int padX = Theme.S(14), icon = Theme.S(16), gap = Theme.S(7), h = Theme.S(34);
-            Size sz = TextRenderer.MeasureText(g, text, Fonts.UiSemi, Size.Empty, TextFormatFlags.NoPadding);
-            int w = Math.Min(owner.Width - Theme.S(24), sz.Width + padX * 2 + icon + gap);
-            var r = new Rectangle((owner.Width - w) / 2, owner.Height - bottomInset - h - Theme.S(10), w, h);
-            // Inverted against the window so it reads as a layer above the list.
-            Gfx.FillRound(g, t.Text, r, h / 2);
-            Gfx.Glyph(g, success ? Glyphs.Check : Glyphs.Info, Fonts.IconSmall, t.Bg, new Rectangle(r.X + padX, r.Y, icon, h));
-            int tx = r.X + padX + icon + gap;
-            TextRenderer.DrawText(g, text, Fonts.UiSemi, new Rectangle(tx, r.Y, r.Right - padX - tx + Theme.S(4), h), t.Bg, Gfx.Line);
+            int icon = Theme.S(16), gap = Theme.S(6), h = Theme.S(34);
+            float textW = Gfx.FreeSize(g, text, Fonts.Sticker).Width;
+            float w = Math.Min(owner.Width - Theme.S(20), textW + Theme.S(32) + icon + gap);
+            GraphicsState state = g.Save();
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TranslateTransform(owner.Width / 2f, owner.Height - bottomInset - (h / 2f + Theme.S(12)) * rise.Value + h * (1 - rise.Value));
+            g.RotateTransform(-2.5f + (1 - rise.Value) * 14f);
+            var r = new RectangleF(-w / 2, -h / 2f, w, h);
+            using (var shadow = Gfx.Round(new RectangleF(r.X + Theme.S(2), r.Y + Theme.S(3), r.Width, r.Height), Theme.S(9)))
+            using (var b = new SolidBrush(success ? t.Deep : t.Danger)) g.FillPath(b, shadow);
+            using (var body = Gfx.Round(r, Theme.S(9)))
+            using (var b = new SolidBrush(t.Cream)) g.FillPath(b, body);
+            Gfx.FreeText(g, success ? Glyphs.Check : Glyphs.Info, Fonts.Icon, t.Ink, r.X + Theme.S(16) + icon / 2f, 0);
+            float left = r.X + Theme.S(16) + icon + gap, room = r.Right - Theme.S(12) - left;
+            using (var b = new SolidBrush(t.Ink))
+            using (var f = new StringFormat(StringFormat.GenericTypographic) { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+            using (var path = new GraphicsPath())
+            {
+                path.AddString(text, Fonts.Sticker.FontFamily, (int)Fonts.Sticker.Style, Gfx.EmSize(g, Fonts.Sticker), new RectangleF(left, -h / 2f, room, h), f);
+                g.FillPath(b, path);
+            }
+            g.Restore(state);
         }
     }
 
-    internal class GlyphButton : FlatControl
+    internal class GlyphButton : FlatControl, IAnimated
     {
         string glyph;
         bool hover, toggled;
+        readonly Spring pop = new Spring(1f, 420f, 15f);
         public Font GlyphFont = Fonts.Icon;
         public Color? BgOverride;
 
-        public GlyphButton(string glyph) { this.glyph = glyph; Cursor = Cursors.Hand; Size = new Size(S(32), S(32)); }
+        public GlyphButton(string glyph)
+        {
+            this.glyph = glyph;
+            Cursor = Cursors.Hand;
+            Size = new Size(S(32), S(32));
+        }
 
         public string Glyph { get { return glyph; } set { glyph = value; Invalidate(); } }
         public bool Toggled { get { return toggled; } set { toggled = value; Invalidate(); } }
 
-        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
-        protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+        /// <summary>Opts in to the bounce; only buttons on the main window have a running clock.</summary>
+        public GlyphButton Bouncy() { Motion.Add(this); return this; }
+
+        public bool Step(float dt)
+        {
+            if (!pop.Step(dt)) return false;
+            Invalidate();
+            return true;
+        }
+
+        public void ReleaseGraphics() { hover = false; pop.Snap(1f); }
+
+        void Bounce(float target) { pop.Target = target; Motion.Wake(); Invalidate(); }
+
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Bounce(1.18f); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; Bounce(1f); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { Bounce(0.8f); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { Bounce(hover ? 1.18f : 1f); base.OnMouseUp(e); }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             Theme t = Theme.Current;
+            Graphics g = e.Graphics;
             Color bg = BgOverride ?? (Parent != null ? Parent.BackColor : t.Bg);
-            e.Graphics.Clear(bg);
-            if (hover) Gfx.FillRound(e.Graphics, t.SurfaceHover, ClientRectangle, t.SmallRadius);
-            Gfx.Glyph(e.Graphics, glyph, GlyphFont, toggled ? t.Accent : hover ? t.Text : t.SubText, ClientRectangle);
+            g.Clear(bg);
+            if (hover) Gfx.FillRound(g, t.SurfaceHover, ClientRectangle, t.SmallRadius);
+            Color ink = toggled ? t.Accent : hover ? t.Text : t.SubText;
+            if (pop.Value == 1f) { Gfx.Glyph(g, glyph, GlyphFont, ink, ClientRectangle); return; }
+            g.TranslateTransform(Width / 2f, Height / 2f);
+            g.ScaleTransform(pop.Value, pop.Value);
+            Gfx.FreeText(g, glyph, GlyphFont, ink, 0, 0);
+            g.ResetTransform();
         }
     }
 
-    /// <summary>Rounded search field with a cue banner and clear button.</summary>
-    internal class SearchBox : FlatControl
+    /// <summary>Glowing search pill with a cue banner, a clear button and the Ctrl K shortcut hint.</summary>
+    internal class SearchBox : FlatControl, IAnimated
     {
+        static readonly string[] Caps = { "Ctrl", "K" };
+
         public readonly TextBox Box = new TextBox();
         readonly GlyphButton clear = new GlyphButton(Glyphs.Clear);
-        string placeholder = "Search clips…";
-        int rightInset;
-
-        /// <summary>Room kept free on the right for the filter that sits inside the field.</summary>
-        public int RightInset { set { if (rightInset != value) { rightInset = value; PerformLayout(); } } }
+        readonly Spring glow = new Spring(0, 240f, 18f), lens = new Spring(0, 300f, 10f);
+        string placeholder = "";
 
         public SearchBox()
         {
             Box.BorderStyle = BorderStyle.None;
-            Box.Font = Fonts.Ui;
             Box.HandleCreated += (s, e) => ApplyPlaceholder();
-            Box.TextChanged += (s, e) => { clear.Visible = Box.TextLength > 0; };
-            Box.GotFocus += (s, e) => Invalidate();
-            Box.LostFocus += (s, e) => Invalidate();
-            clear.GlyphFont = Fonts.IconSmall;
+            Box.TextChanged += (s, e) => { clear.Visible = Box.TextLength > 0; lens.Velocity += 5f; Motion.Wake(); Invalidate(); };
+            Box.GotFocus += (s, e) => { glow.Target = 1; Motion.Wake(); Invalidate(); };
+            Box.LostFocus += (s, e) => { glow.Target = 0; Motion.Wake(); Invalidate(); };
             clear.Visible = false;
             clear.Click += (s, e) => Box.Clear();
             Controls.Add(Box);
             Controls.Add(clear);
-            Height = S(36);
             ApplyTheme();
+            Motion.Add(this);
         }
 
         public void SetPlaceholder(string text)
@@ -124,6 +196,7 @@ namespace SmartClipboard
         {
             BackColor = Theme.Current.Input;
             Box.Font = Fonts.Ui;
+            clear.GlyphFont = Fonts.IconSmall;
             Box.BackColor = Theme.Current.Input;
             Box.ForeColor = Theme.Current.Text;
             clear.BgOverride = Theme.Current.Input;
@@ -131,13 +204,24 @@ namespace SmartClipboard
             Invalidate(true);
         }
 
+        public bool Step(float dt)
+        {
+            if (!(glow.Step(dt) | lens.Step(dt))) return false;
+            Invalidate();
+            return true;
+        }
+
+        public void ReleaseGraphics() { glow.Snap(0); lens.Snap(0); }
+
+        int CapsWidth { get { return S(78); } }
+
         protected override void OnLayout(LayoutEventArgs e)
         {
             base.OnLayout(e);
-            int cb = S(26);
-            clear.Bounds = new Rectangle(Width - rightInset - cb - S(6), (Height - cb) / 2, cb, cb);
-            Box.Left = S(38);
-            Box.Width = clear.Left - Box.Left - S(4);
+            int cb = S(24);
+            clear.Bounds = new Rectangle(Width - cb - S(14), (Height - cb) / 2, cb, cb);
+            Box.Left = S(46);
+            Box.Width = Math.Max(S(40), Width - CapsWidth - S(14) - Box.Left);
             Box.Top = (Height - Box.Height) / 2;
         }
 
@@ -148,122 +232,46 @@ namespace SmartClipboard
             Theme t = Theme.Current;
             Graphics g = e.Graphics;
             g.Clear(Parent != null ? Parent.BackColor : t.Bg);
-            var r = new Rectangle(0, 0, Width, Height);
-            Gfx.FillRound(g, t.Input, r, t.CardRadius);
-            if (Box.Focused) Gfx.DrawRound(g, Theme.Blend(t.Input, t.Accent, 0.55f), r, t.CardRadius, 1f);
-            Gfx.Glyph(g, Glyphs.Search, Fonts.IconSmall, Box.Focused ? t.Text : t.SubText, new Rectangle(S(11), 0, S(22), Height));
-        }
-    }
-
-    internal enum AppMode { Clipboard, Emoji, Kaomoji, Symbols, Gifs, Fancy }
-
-    /// <summary>Tab strip with a sliding highlight for Clipboard, Emoji, Kaomoji, Symbols, GIFs, and Fancy Text.</summary>
-    internal class ModeBar : FlatControl
-    {
-        public static readonly string[] Labels = { "Clips", "Emoji", "Kaomoji", "Symbols", "GIFs", "Fancy" };
-        public AppMode Selected = AppMode.Clipboard;
-        public event Action Changed;
-        readonly List<Rectangle> tabs = new List<Rectangle>();
-        readonly Timer slide = new Timer { Interval = 15 };
-        float thumbX = -1;
-        int hover = -1;
-
-        public ModeBar()
-        {
-            Height = S(32);
-            Cursor = Cursors.Hand;
-            slide.Tick += (s, e) =>
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float lit = Math.Max(0f, Math.Min(1f, glow.Value));
+            float inset = S(4);
+            var r = new RectangleF(inset, inset, Width - inset * 2 - 1, Height - inset * 2 - 1);
+            using (var path = Gfx.Round(r, r.Height / 2))
             {
-                float d = tabs[(int)Selected].X - thumbX;
-                if (Math.Abs(d) < 0.6f) { thumbX = tabs[(int)Selected].X; slide.Stop(); }
-                else thumbX += d * 0.35f;
-                Invalidate();
-            };
-        }
-
-        protected override void OnResize(EventArgs e) { base.OnResize(e); thumbX = -1; }
-
-        public void Select(AppMode mode)
-        {
-            if (Selected == mode) return;
-            Selected = mode;
-            if (tabs.Count > 0) slide.Start();
-            Invalidate();
-            if (Changed != null) Changed();
-        }
-
-        public void Cycle(int dir)
-        {
-            int count = Labels.Length;
-            int next = ((int)Selected + dir + count) % count;
-            Select((AppMode)next);
-        }
-
-        void Measure()
-        {
-            tabs.Clear();
-            // Share the spare width equally so long labels keep the same breathing room as short ones.
-            var widths = new int[Labels.Length];
-            int total = 0;
-            for (int i = 0; i < widths.Length; i++)
-            {
-                widths[i] = TextRenderer.MeasureText(Labels[i], Fonts.UiTab, Size.Empty, TextFormatFlags.NoPadding).Width;
-                total += widths[i];
+                Gfx.Halo(g, path, t.Accent, S(4), 0.45f + 0.75f * lit);
+                using (var b = new SolidBrush(t.Input)) g.FillPath(b, path);
+                using (var edge = new LinearGradientBrush(new RectangleF(0, 0, Width, Height), t.Accent, Theme.Blend(t.Border, t.Accent, 0.35f + 0.65f * lit), 60f))
+                using (var pen = new Pen(edge, 1.5f * Theme.Scale)) g.DrawPath(pen, path);
             }
-            float spare = Math.Max(0, Width - total) / (float)widths.Length, x = 0;
-            foreach (int w in widths)
+
+            GraphicsState state = g.Save();
+            g.TranslateTransform(S(28), Height / 2f);
+            g.RotateTransform(lens.Value * 60f);
+            Gfx.FreeText(g, Glyphs.Search, Fonts.ShapeIcon, t.Text, 0, 0);
+            g.Restore(state);
+
+            if (Box.TextLength > 0) return;
+            float x = Width - CapsWidth - S(8);
+            using (var pen = new Pen(Theme.Blend(t.Input, t.Text, 0.55f), 1.2f * Theme.Scale)) g.DrawLine(pen, x, Height * 0.34f, x, Height * 0.66f);
+            x += S(9);
+            foreach (string cap in Caps)
             {
-                int left = (int)Math.Round(x);
-                x += w + spare;
-                tabs.Add(new Rectangle(left, 0, Math.Max(1, (int)Math.Round(x) - left), Height));
-            }
-        }
-
-        protected override void OnMouseMove(MouseEventArgs e)
-        {
-            base.OnMouseMove(e);
-            int h = tabs.FindIndex(r => r.Contains(e.Location));
-            if (h != hover) { hover = h; Invalidate(); }
-        }
-
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = -1; Invalidate(); }
-
-        protected override void OnMouseUp(MouseEventArgs e)
-        {
-            base.OnMouseUp(e);
-            if (e.Button != MouseButtons.Left) return;
-            int h = tabs.FindIndex(r => r.Contains(e.Location));
-            if (h >= 0) Select((AppMode)h);
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            Theme t = Theme.Current;
-            Graphics g = e.Graphics;
-            g.Clear(Parent != null ? Parent.BackColor : t.Bg);
-            Measure();
-            Rectangle thumb = tabs[(int)Selected];
-            if (thumbX < 0) thumbX = thumb.X;
-            thumb.X = (int)Math.Round(thumbX);
-            Gfx.FillRound(g, t.SurfaceSel, thumb, t.SmallRadius);
-            for (int i = 0; i < tabs.Count; i++)
-            {
-                Rectangle r = tabs[i];
-                bool sel = i == (int)Selected;
-                if (!sel && i == hover) Gfx.FillRound(g, t.Surface, r, t.SmallRadius);
-                TextRenderer.DrawText(g, Labels[i], Fonts.UiTab, r, sel || i == hover ? t.Text : t.SubText, Gfx.Center);
+                float w = cap.Length > 1 ? S(34) : S(20), h = S(20);
+                var key = new RectangleF(x, (Height - h) / 2f + lit * S(1), w, h);
+                using (var path = Gfx.Round(key, S(6)))
+                using (var b = new LinearGradientBrush(new RectangleF(key.X, key.Y - 1, key.Width, key.Height + 2), Theme.Blend(t.Bright, Color.White, 0.25f), t.Bright, 90f)) g.FillPath(b, path);
+                Gfx.FreeText(g, cap, Fonts.Shape, t.Ink, key.X + w / 2, key.Y + h / 2);
+                x += w + S(4);
             }
         }
     }
 
-    /// <summary>Dropdown selector that sits inside the right end of the search field (works for clipboard filters and extra categories).</summary>
+    /// <summary>Type / category dropdown at the right end of the heading row.</summary>
     internal class FilterSelector : FlatControl
     {
-        public static readonly string[] ClipLabels = { "All", "Text", "Code", "Images", "Files", "Links", "Pinned" };
-        public static readonly string[] ClipGlyphs = { Glyphs.Filter, Glyphs.Text, Glyphs.Code, Glyphs.Image, Glyphs.Folder, Glyphs.Link, Glyphs.Pin };
+        public static readonly string[] ClipLabels = { "All types", "Text", "Code", "Images", "Files", "Links", "Pinned" };
 
         string[] labels = ClipLabels;
-        string[] glyphs = ClipGlyphs;
         public int Selected;
         public Func<int, int> CountProvider;
         public event Action Changed;
@@ -281,12 +289,21 @@ namespace SmartClipboard
             get { return (Selected >= 0 && Selected < labels.Length) ? labels[Selected] : ""; }
         }
 
-        public void SetOptions(string[] newLabels, string[] newGlyphs, int selectedIndex)
+        public void SetOptions(string[] newLabels, int selectedIndex)
         {
             labels = newLabels != null && newLabels.Length > 0 ? newLabels : ClipLabels;
-            glyphs = newGlyphs;
             Selected = Math.Max(0, Math.Min(labels.Length - 1, selectedIndex));
             Invalidate();
+        }
+
+        public int IndexOf(string label) { return Array.IndexOf(labels, label); }
+
+        public void Choose(int index)
+        {
+            if (index == Selected) return;
+            Selected = index;
+            Invalidate();
+            if (Changed != null) Changed();
         }
 
         public void Cycle(int dir)
@@ -357,138 +374,17 @@ namespace SmartClipboard
         {
             Theme t = Theme.Current;
             Graphics g = e.Graphics;
-            g.Clear(t.Input);
-            var r = new Rectangle(0, 0, Width, Height);
+            g.Clear(t.Bg);
             bool active = Selected > 0;
-            if (active || menuOpen || hover) Gfx.FillRound(g, active ? t.SurfaceSel : t.SurfaceHover, r, t.SmallRadius);
+            var r = new Rectangle(0, 0, Width, Height);
+            Gfx.FillRound(g, active ? t.Bright : hover || menuOpen ? t.SurfaceHover : t.Surface, r, S(11));
+            Gfx.DrawRound(g, active || menuOpen || hover ? t.Accent : t.Border, r, S(11), 1.3f * Theme.Scale);
 
-            string glyph = (glyphs != null && Selected >= 0 && Selected < glyphs.Length) ? glyphs[Selected] : Glyphs.Filter;
-            int gx = S(8), gw = S(18);
-            Gfx.Glyph(g, glyph, Fonts.IconSmall, active ? t.Accent : t.SubText, new Rectangle(gx, 0, gw, Height));
-
-            int cw = S(18);
-            Gfx.Glyph(g, Glyphs.ChevronDown, Fonts.IconSmall, active ? t.Accent : t.SubText, new Rectangle(Width - cw - S(5), 0, cw, Height));
-
-            int tx = gx + gw + S(3);
-            var tr = new Rectangle(tx, 0, Math.Max(0, Width - tx - cw - S(6)), Height);
-            TextRenderer.DrawText(g, CurrentLabel, Fonts.UiTab, tr, active || hover ? t.Text : t.SubText, Gfx.Line);
-        }
-    }
-
-    /// <summary>Status line; turns into the multi-paste action bar when items are selected.</summary>
-    internal class BottomBar : FlatControl
-    {
-        public int SelectedCount, TotalCount;
-        public bool Paused, SelectionAllFiles;
-        public int Limit;
-        public SortMode SortBy = SortMode.Recent;
-        public string Hotkey = "";
-        public event Action PasteClicked, PlainClicked, CopyPathsClicked, ClearClicked, ResumeClicked, SortClicked;
-        /// <summary>Raised with the screen point to drop the history-limit menu at.</summary>
-        public event Action<Point> LimitClicked;
-
-        class Btn { public Rectangle R; public string Text; public bool Primary; public Action Click; }
-        readonly List<Btn> buttons = new List<Btn>();
-        int hover = -1;
-
-        public BottomBar() { Height = S(46); }
-
-        void LayoutButtons(Graphics g)
-        {
-            buttons.Clear();
-            var defs = new List<Btn>();
-            bool narrow = Width < S(385);
-            if (SelectedCount > 0)
-            {
-                defs.Add(new Btn { Text = "Clear", Click = () => Fire(ClearClicked) });
-                if (SelectionAllFiles)
-                {
-                    defs.Add(new Btn { Text = narrow ? "Copy path" : (SelectedCount > 1 ? "Copy paths" : "Copy path"), Click = () => Fire(CopyPathsClicked) });
-                    defs.Add(new Btn { Text = narrow ? "As text" : (SelectedCount > 1 ? "Paste paths" : "Paste path"), Click = () => Fire(PlainClicked) });
-                }
-                else
-                {
-                    defs.Add(new Btn { Text = narrow ? "Plain" : "Plain text", Click = () => Fire(PlainClicked) });
-                }
-                defs.Add(new Btn { Text = SelectedCount > 1 ? "Paste " + SelectedCount : "Paste", Primary = true, Click = () => Fire(PasteClicked) });
-            }
-            else
-            {
-                if (!narrow)
-                    defs.Add(new Btn { Text = SortBy == SortMode.MostUsed ? "Most used" : "Recent", Click = () => Fire(SortClicked) });
-                Btn limit = new Btn { Text = "Limit " + Limit + " \u25BE" };
-                limit.Click = () => { if (LimitClicked != null) LimitClicked(PointToScreen(new Point(limit.R.Left, limit.R.Top))); };
-                defs.Add(limit);
-                if (Paused) defs.Add(new Btn { Text = "Resume", Primary = true, Click = () => Fire(ResumeClicked) });
-            }
-
-            int h = S(28), x = Width - S(7), y = (Height - h) / 2;
-            for (int i = defs.Count - 1; i >= 0; i--)
-            {
-                int w = TextRenderer.MeasureText(g, defs[i].Text, Fonts.UiTab, Size.Empty, TextFormatFlags.NoPadding).Width + S(20);
-                x -= w;
-                defs[i].R = new Rectangle(x, y, w, h);
-                x -= S(4);
-            }
-            buttons.AddRange(defs);
-        }
-
-        static void Fire(Action a) { if (a != null) a(); }
-
-        protected override void OnMouseMove(MouseEventArgs e)
-        {
-            base.OnMouseMove(e);
-            int h = buttons.FindIndex(b => b.R.Contains(e.Location));
-            Cursor = h >= 0 ? Cursors.Hand : Cursors.Default;
-            if (h != hover) { hover = h; Invalidate(); }
-        }
-
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = -1; Invalidate(); }
-
-        protected override void OnMouseUp(MouseEventArgs e)
-        {
-            base.OnMouseUp(e);
-            Btn b = buttons.Find(x => x.R.Contains(e.Location));
-            if (b != null && e.Button == MouseButtons.Left) b.Click();
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            Theme t = Theme.Current;
-            Graphics g = e.Graphics;
-            g.Clear(t.HeaderBg);
-            using (var p = new Pen(t.Border)) g.DrawLine(p, S(9), 0, Width - S(9), 0);
-            LayoutButtons(g);
-
-            int textRight = buttons.Count > 0 ? buttons[0].R.Left - S(8) : Width - S(12);
-            var tr = new Rectangle(S(14), 0, Math.Max(0, textRight - S(14)), Height);
-            if (SelectedCount > 0)
-            {
-                TextRenderer.DrawText(g, SelectedCount + " selected", Fonts.UiSemi, tr, t.Text, Gfx.Line);
-            }
-            else if (Paused)
-            {
-                TextRenderer.DrawText(g, "Capture paused", Fonts.UiSemi, tr, t.Danger, Gfx.Line);
-            }
-            else
-            {
-                string s = TotalCount == 1 ? "1 item" : TotalCount + " items";
-                Size sz = TextRenderer.MeasureText(g, s, Fonts.UiSmall, Size.Empty, TextFormatFlags.NoPadding);
-                TextRenderer.DrawText(g, s, Fonts.UiSmall, tr, t.SubText, Gfx.Line);
-                if (tr.Width - sz.Width > S(50))
-                {
-                    var hr = new Rectangle(tr.X + sz.Width + S(10), 0, tr.Width - sz.Width - S(10), Height);
-                    TextRenderer.DrawText(g, Hotkey, Fonts.UiSmall, hr, t.SubText, Gfx.Line);
-                }
-            }
-
-            for (int i = 0; i < buttons.Count; i++)
-            {
-                Btn b = buttons[i];
-                Color fill = b.Primary ? (i == hover ? Theme.Blend(t.Accent, t.Text, 0.12f) : t.Accent) : (i == hover ? t.SurfaceHover : t.HeaderBg);
-                Gfx.FillRound(g, fill, b.R, t.SmallRadius);
-                TextRenderer.DrawText(g, b.Text, Fonts.UiTab, b.R, b.Primary ? t.AccentText : i == hover || SelectedCount > 0 ? t.Text : t.SubText, Gfx.Center);
-            }
+            Color ink = active ? t.Ink : t.Text;
+            int chevron = S(16);
+            Gfx.Glyph(g, Glyphs.ChevronDown, Fonts.IconSmall, ink, new Rectangle(Width - chevron - S(8), 0, chevron, Height));
+            var tr = new Rectangle(S(11), 0, Math.Max(0, Width - chevron - S(21)), Height);
+            TextRenderer.DrawText(g, CurrentLabel, Fonts.UiTab, tr, ink, Gfx.Line);
         }
     }
 }

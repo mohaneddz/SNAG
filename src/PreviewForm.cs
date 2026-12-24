@@ -269,7 +269,7 @@ namespace SmartClipboard
         GifEntry gif;
         Rectangle anchor, host;
         readonly Timer animTimer = new Timer { Interval = 75 };
-        Font bigSymbolFont, bigKaomojiFont, bigFancyFont;
+        Font bigSymbolFont, bigScriptFont, bigKaomojiFont, bigFancyFont;
 
         static int S(int v) { return Theme.S(v); }
 
@@ -378,6 +378,7 @@ namespace SmartClipboard
 
         void EnsureFonts()
         {
+            if (bigScriptFont == null) bigScriptFont = new Font(Fonts.Ui.FontFamily, 60f);
             if (bigSymbolFont == null) bigSymbolFont = new Font(Fonts.SymbolFont.FontFamily, 48f);
             if (bigKaomojiFont == null) bigKaomojiFont = new Font(Fonts.Ui.FontFamily, 18f);
             if (bigFancyFont == null) bigFancyFont = new Font(Fonts.Ui.FontFamily, 16f);
@@ -422,7 +423,7 @@ namespace SmartClipboard
             }
             else if (extraMode == AppMode.Symbols)
             {
-                TextRenderer.DrawText(g, extra.Value, bigSymbolFont, body, t.Text, Gfx.Center);
+                TextRenderer.DrawText(g, extra.Value, extra.IsScript ? bigScriptFont : bigSymbolFont, body, t.Text, Gfx.Center);
                 string code = extra.Value.Length > 0 ? "  ·  U+" + char.ConvertToUtf32(extra.Value, 0).ToString("X4") : "";
                 using (var p = new Pen(t.Border)) g.DrawLine(p, pad, foot.Top - S(4), Width - pad, foot.Top - S(4));
                 TextRenderer.DrawText(g, extra.Name + code, Fonts.UiSmall, foot, t.SubText, Gfx.Center);
@@ -446,6 +447,7 @@ namespace SmartClipboard
             if (disposing)
             {
                 animTimer.Dispose();
+                if (bigScriptFont != null) bigScriptFont.Dispose();
                 if (bigSymbolFont != null) bigSymbolFont.Dispose();
                 if (bigKaomojiFont != null) bigKaomojiFont.Dispose();
                 if (bigFancyFont != null) bigFancyFont.Dispose();

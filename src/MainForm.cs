@@ -6,6 +6,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
+using System.Runtime;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
@@ -20,7 +21,7 @@ namespace SmartClipboard
     /// (focusable) when opened with the hotkey, when you click the search box, or when you start a
     /// Ctrl/Shift multi-selection; pasting then hands focus back to the previous app first.
     /// </summary>
-    internal class MainForm : Form
+    internal class MainForm : Form, IMessageFilter
     {
         readonly AppSettings settings;
         readonly List<ClipItem> items;
@@ -30,9 +31,13 @@ namespace SmartClipboard
         readonly SearchBox search;
         readonly ModeBar modeBar;
         readonly FilterSelector filters;
-        readonly BottomBar bottom;
+        readonly StackBar stackBar;
+        readonly FooterBar footer;
+        readonly HeaderScene scene;
         readonly int[] modeFilters = new int[6];
-        readonly GlyphButton btnAdd, btnTop, btnSettings, btnClose;
+        readonly float displayScale;
+        float zoom = 1f;
+        readonly GlyphButton btnAdd, btnTop, btnSettings, btnEnlarge, btnClose;
         readonly ToolTip tips = new ToolTip { ShowAlways = true, InitialDelay = 400 };
         readonly Worker worker = new Worker();
         readonly PreviewForm preview;
@@ -44,9 +49,9 @@ namespace SmartClipboard
         readonly Timer captureTimer = new Timer { Interval = 60 };
         readonly Timer pasteTimer = new Timer();
         readonly Timer clockTimer = new Timer { Interval = 30000 };
+        readonly Timer trimTimer = new Timer { Interval = 1500 };
         readonly Queue<DataObject> pasteQueue = new Queue<DataObject>();
         readonly Icon appIcon;
-        readonly Bitmap headerIcon, headerIconGray;
         bool iconHover;
         readonly uint myPid = (uint)Process.GetCurrentProcess().Id;
         readonly Native.WinEventProc winEventProc;
@@ -55,26 +60,25 @@ namespace SmartClipboard
         ClipItem pendingHover;
         Rectangle pendingHoverRect;
         SettingsForm settingsForm;
-        bool keyboardMode, exiting, startHidden, openSettingsOnStart, enlarged;
+        bool extrasReleased, keyboardMode, exiting, startHidden, openSettingsOnStart, enlarged;
         Rectangle restoreBounds;
+        Point lastPointer;
         int pasteWaitStart;
         const int HotkeyId = 1;
 
         static int S(int v) { return Theme.S(v); }
-        int HeaderHeight { get { return S(46); } }
+        static int HeaderHeight { get { return HeaderScene.Height; } }
 
         public MainForm(bool hidden, bool openSettingsOnStart)
         {
             startHidden = hidden;
             this.openSettingsOnStart = openSettingsOnStart;
-            using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) Theme.Scale = g.DpiX / 96f;
+            using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) Theme.Scale = displayScale = g.DpiX / 96f;
             settings = AppSettings.Load();
             Fonts.Init(settings.FontScale);
             Theme.Current = Theme.Build(settings);
             items = HistoryStore.Load();
             appIcon = LoadAppIcon(32);
-            headerIcon = AppIconBitmap(S(20));
-            headerIconGray = MakeGrayscale(headerIcon);
 
             Text = "SNAG";
             Icon = appIcon;
@@ -84,7 +88,7 @@ namespace SmartClipboard
             KeyPreview = true;
             DoubleBuffered = true;
             AutoScaleMode = AutoScaleMode.None;
-            MinimumSize = new Size(S(330), S(380));
+            MinimumSize = new Size(S(360), S(440));
             Bounds = InitialBounds();
 
             modeBar = new ModeBar();
@@ -93,19 +97,21 @@ namespace SmartClipboard
             list = new ClipList();
             extrasPanel = new ExtrasPanel { Visible = false };
             gifPanel = new GifPanel(settings) { Visible = false };
-            bottom = new BottomBar();
+            stackBar = new StackBar();
+            footer = new FooterBar();
+            scene = new HeaderScene(this);
             btnAdd = HeaderButton(Glyphs.Add, "New snippet (Ctrl+N)", OnAddClicked);
             btnTop = HeaderButton(Glyphs.Pin, "Keep on top", () => { settings.TopMost = !settings.TopMost; settings.Save(); ApplySettings(); });
             btnSettings = HeaderButton(Glyphs.Settings, "Settings (Ctrl+,)", OpenSettings);
+            btnEnlarge = HeaderButton(Glyphs.Maximize, "Enlarge", ToggleEnlarge);
             btnClose = HeaderButton(Glyphs.Close, "Hide (Esc / " + settings.HotkeyText + ")", HideWindow);
-            btnClose.GlyphFont = Fonts.IconSmall;
             preview = new PreviewForm(worker);
             zoomPopup = new ZoomPopup();
 
             filters.CountProvider = idx => items.Count(it => MatchesFilter(it, idx));
             modeBar.Changed += OnModeChanged;
             search.Box.TextChanged += (s, e) => RefreshActiveView(false);
-            filters.Changed += () => { modeFilters[(int)modeBar.Selected] = filters.Selected; SyncExtrasTabs(); RefreshActiveView(true); };
+            filters.Changed += () => { modeFilters[(int)modeBar.Selected] = filters.Selected; SyncExtrasTabs(); RefreshActiveView(true); SyncStackBar(); };
             extrasPanel.ItemClicked += it => { if (settings.ClickAction == ClickAction.Paste) OnExtraPaste(it); else OnExtraCopy(it); };
             extrasPanel.ItemPasteRequested += OnExtraPaste;
             extrasPanel.ItemCopyRequested += OnExtraCopy;
@@ -118,6 +124,7 @@ namespace SmartClipboard
                 filters.Invalidate();
                 modeFilters[(int)modeBar.Selected] = idx;
                 RefreshActiveView(true);
+                SyncStackBar();
             };
             gifPanel.PasteFileRequested += PasteGifFile;
             gifPanel.CopyFileRequested += CopyGifFile;
@@ -137,16 +144,22 @@ namespace SmartClipboard
             list.ZoomChanged += (it, rect) => { hoverTimer.Stop(); if (it == null) preview.HidePreview(); else preview.ShowFor(it, rect, Bounds); };
             list.SelectionChanged += UpdateBottom;
             list.DragDataProvider = its => { preview.HidePreview(); return ClipData.BuildDragData(Order(its), settings); };
-            bottom.PasteClicked += () => PasteItems(new List<ClipItem>(list.Selection), false);
-            bottom.PlainClicked += () => PasteItems(new List<ClipItem>(list.Selection), true);
-            bottom.CopyPathsClicked += () => CopyPaths(new List<ClipItem>(list.Selection), null);
-            bottom.ClearClicked += list.ClearSelection;
-            bottom.ResumeClicked += TogglePause;
-            bottom.SortClicked += ToggleSort;
-            bottom.LimitClicked += ShowLimitMenu;
+            list.OpenRequested += OpenItem;
+            list.Scrolled += footer.SetScroll;
+            footer.PasteClicked += () => PasteItems(new List<ClipItem>(list.Selection), false);
+            footer.PlainClicked += () => PasteItems(new List<ClipItem>(list.Selection), true);
+            footer.CopyPathsClicked += () => CopyPaths(new List<ClipItem>(list.Selection), null);
+            footer.ClearClicked += list.ClearSelection;
+            footer.ResumeClicked += TogglePause;
+            footer.JumpRequested += list.ScrollToFraction;
+            stackBar.SortClicked += ToggleSort;
+            stackBar.StarClicked += ToggleStarred;
+            stackBar.CountClicked += ShowLimitMenu;
+            extrasPanel.HintChanged += UpdateFooterHint;
+            gifPanel.HintChanged += UpdateFooterHint;
             list.SectionOf = SectionTitle;
-            // The filter sits inside the search field, so it has to come first in z-order.
-            Controls.AddRange(new Control[] { modeBar, filters, search, list, extrasPanel, gifPanel, bottom });
+            Controls.AddRange(new Control[] { modeBar, filters, stackBar, search, list, extrasPanel, gifPanel, footer });
+            Application.AddMessageFilter(this);
 
             // Tray icon
             var menu = new ContextMenuStrip { Font = Fonts.Ui };
@@ -162,17 +175,17 @@ namespace SmartClipboard
             tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) ToggleVisible(); };
 
             hoverTimer.Tick += (s, e) => ShowPreviewNow();
-            saveTimer.Tick += (s, e) => { saveTimer.Stop(); HistoryStore.Save(items, settings.PersistHistory); };
+            saveTimer.Tick += (s, e) => { saveTimer.Stop(); HistoryStore.Save(items, settings.PersistHistory); TrimSoon(); };
             captureTimer.Tick += (s, e) => CaptureClipboard();
             pasteTimer.Tick += PasteTick;
             clockTimer.Tick += (s, e) => list.Invalidate();
-            clockTimer.Start();
+            trimTimer.Tick += (s, e) => TrimMemory();
 
             winEventProc = OnForegroundChanged;
             SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
 
             ApplySettings();
-            LayoutUi();
+            OnModeChanged();
         }
 
         // ---------- window plumbing ----------
@@ -198,6 +211,7 @@ namespace SmartClipboard
                 startHidden = false;
                 if (!IsHandleCreated) CreateHandle();
                 base.SetVisibleCore(false);
+                TrimSoon();
                 return;
             }
             base.SetVisibleCore(value);
@@ -269,6 +283,7 @@ namespace SmartClipboard
                 case Native.WM_CLIPBOARDUPDATE:
                     captureTimer.Stop();
                     captureTimer.Start(); // debounce bursts of updates
+                    TrimSoon();
                     break;
                 case Native.WM_HOTKEY:
                     if ((int)m.WParam == HotkeyId) { OnHotkey(); return; }
@@ -293,22 +308,97 @@ namespace SmartClipboard
             if (r) return Native.HTRIGHT;
             if (t) return Native.HTTOP;
             if (b) return Native.HTBOTTOM;
-            if (p.Y < HeaderHeight) return IconHitRect.Contains(p) ? Native.HTCLIENT : Native.HTCAPTION;
+            if (p.Y < HeaderHeight) return LogoHitRect.Contains(p) || scene.JackRect.Contains(p) ? Native.HTCLIENT : Native.HTCAPTION;
             return Native.HTCLIENT;
         }
 
-        Rectangle IconHitRect { get { int bs = S(28); return new Rectangle(S(10), (HeaderHeight - bs) / 2, bs, bs); } }
+        Rectangle LogoHitRect { get { Rectangle r = scene.LogoRect; return new Rectangle(r.X, r.Y, S(34), r.Height); } }
+
+        /// <summary>Any input anywhere in the app keeps the ambient motion going.</summary>
+        public bool PreFilterMessage(ref Message m)
+        {
+            const int MouseMove = 0x0200, NonClientMouseMove = 0x00A0, MouseWheel = 0x020A;
+            bool acted = m.Msg == MouseWheel || m.Msg == Native.WM_KEYDOWN;
+            if ((m.Msg == MouseMove || m.Msg == NonClientMouseMove) && Cursor.Position != lastPointer)
+            {
+                lastPointer = Cursor.Position; // Windows also sends moves for a pointer that is standing still
+                acted = true;
+            }
+            if (acted) Motion.Nudge();
+            return false;
+        }
+
+        /// <summary>Hiding the window by any route stops the clock and frees everything that was only needed for drawing.</summary>
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            if (Visible)
+            {
+                trimTimer.Stop();
+                clockTimer.Start();
+                if (extrasReleased)
+                {
+                    extrasReleased = false;
+                    if (extrasPanel.Visible) extrasPanel.Restore(() => RefreshActiveView(true));
+                }
+                Motion.Resume();
+                PlayEntrance();
+                return;
+            }
+            clockTimer.Stop();
+            Motion.Suspend();
+            ColorEmoji.ClearCache();
+            foreach (ClipItem it in items)
+            {
+                if (it.Thumb == null) continue;
+                it.Thumb.Dispose();
+                it.Thumb = null;
+                it.ThumbRequested = false;
+            }
+            BufferedGraphicsManager.Current.Invalidate();
+            TrimSoon();
+        }
+
+        /// <summary>Called after hiding and after any work done while hidden, such as saving a new copy.</summary>
+        void TrimSoon()
+        {
+            if (Visible) return;
+            trimTimer.Stop();
+            trimTimer.Start();
+        }
+
+        /// <summary>Runs once the window has stayed hidden for a moment, so quick toggling stays instant.</summary>
+        void TrimMemory()
+        {
+            trimTimer.Stop();
+            if (Visible) return;
+            extrasReleased = true;
+            extrasPanel.ReleaseItems();
+            ExtrasData.Release();
+            GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            Native.TrimWorkingSet();
+        }
+
+        void PlayEntrance()
+        {
+            scene.PlayEntrance();
+            modeBar.PlayEntrance();
+            list.PlayEntrance();
+        }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            bool hov = IconHitRect.Contains(e.Location);
+            bool hov = LogoHitRect.Contains(e.Location);
+            Cursor = hov || scene.JackRect.Contains(e.Location) ? Cursors.Hand : Cursors.Default;
             if (hov != iconHover)
             {
                 iconHover = hov;
-                Cursor = hov ? Cursors.Hand : Cursors.Default;
                 tips.SetToolTip(this, hov ? (settings.Paused ? "Capture paused — click to resume" : "Click to pause capture") : null);
-                Invalidate(IconHitRect);
+                Invalidate(scene.LogoRect);
             }
         }
 
@@ -320,15 +410,16 @@ namespace SmartClipboard
                 iconHover = false;
                 Cursor = Cursors.Default;
                 tips.SetToolTip(this, null);
-                Invalidate(IconHitRect);
+                Invalidate(scene.LogoRect);
             }
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
-            if (e.Button == MouseButtons.Left && IconHitRect.Contains(e.Location))
-                TogglePause();
+            if (e.Button != MouseButtons.Left) return;
+            if (LogoHitRect.Contains(e.Location)) TogglePause();
+            else if (scene.JackRect.Contains(e.Location)) scene.PokeJack();
         }
 
         bool WantsActivation()
@@ -415,6 +506,8 @@ namespace SmartClipboard
 
         void ToggleEnlarge()
         {
+            btnEnlarge.Glyph = enlarged ? Glyphs.Maximize : Glyphs.Restore;
+            tips.SetToolTip(btnEnlarge, enlarged ? "Enlarge" : "Restore size");
             if (!enlarged)
             {
                 restoreBounds = Bounds;
@@ -473,6 +566,7 @@ namespace SmartClipboard
         {
             base.OnResizeEnd(e);
             enlarged = false;
+            btnEnlarge.Glyph = Glyphs.Maximize;
             settings.Bounds = Bounds;
             settings.Save();
         }
@@ -496,56 +590,8 @@ namespace SmartClipboard
             if (b.Width >= MinimumSize.Width && b.Height >= MinimumSize.Height && Screen.AllScreens.Any(sc => sc.WorkingArea.IntersectsWith(b)))
                 return b;
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-            int w = S(400), h = Math.Min(S(640), wa.Height - S(24));
+            int w = S(440), h = Math.Min(S(700), wa.Height - S(24));
             return new Rectangle(wa.Right - w - S(12), wa.Bottom - h - S(12), w, h);
-        }
-
-        /// <summary>Decodes the best PNG frame from the embedded .ico (Icon.ToBitmap mangles PNG frames).</summary>
-        static Bitmap AppIconBitmap(int size)
-        {
-            try
-            {
-                using (Stream s = typeof(MainForm).Assembly.GetManifestResourceStream("SmartClipboard.app.ico"))
-                using (var r = new BinaryReader(s))
-                {
-                    r.ReadUInt16(); r.ReadUInt16();
-                    int count = r.ReadUInt16(), bestSize = int.MaxValue;
-                    uint bestOffset = 0, bestLen = 0;
-                    for (int i = 0; i < count; i++)
-                    {
-                        int w = r.ReadByte(); r.ReadBytes(7);
-                        uint len = r.ReadUInt32(), off = r.ReadUInt32();
-                        if (w == 0) w = 256;
-                        bool better = w >= size ? (w < bestSize || bestSize < size) : (bestSize < size && w > bestSize);
-                        if (bestLen == 0 || better) { bestSize = w; bestOffset = off; bestLen = len; }
-                    }
-                    s.Position = bestOffset;
-                    using (var ms = new MemoryStream(r.ReadBytes((int)bestLen)))
-                    using (var img = Image.FromStream(ms))
-                        return Gfx.Thumb(img, size, size);
-                }
-            }
-            catch { return SystemIcons.Application.ToBitmap(); }
-        }
-
-        static Bitmap MakeGrayscale(Bitmap src)
-        {
-            var dst = new Bitmap(src.Width, src.Height, PixelFormat.Format32bppPArgb);
-            using (var g = Graphics.FromImage(dst))
-            using (var ia = new ImageAttributes())
-            {
-                var cm = new ColorMatrix(new[]
-                {
-                    new[] { 0.30f, 0.30f, 0.30f, 0f, 0f },
-                    new[] { 0.59f, 0.59f, 0.59f, 0f, 0f },
-                    new[] { 0.11f, 0.11f, 0.11f, 0f, 0f },
-                    new[] { 0f,    0f,    0f,    0.45f, 0f },
-                    new[] { 0f,    0f,    0f,    0f, 1f }
-                });
-                ia.SetColorMatrix(cm);
-                g.DrawImage(src, new Rectangle(0, 0, src.Width, src.Height), 0, 0, src.Width, src.Height, GraphicsUnit.Pixel, ia);
-            }
-            return dst;
         }
 
         static Icon LoadAppIcon(int size)
@@ -556,7 +602,7 @@ namespace SmartClipboard
 
         GlyphButton HeaderButton(string glyph, string tip, Action click)
         {
-            var b = new GlyphButton(glyph);
+            var b = new GlyphButton(glyph).Bouncy();
             b.Click += (s, e) => click();
             tips.SetToolTip(b, tip);
             Controls.Add(b);
@@ -576,7 +622,8 @@ namespace SmartClipboard
 
         bool ApplySettings()
         {
-            Fonts.Init(settings.FontScale);
+            Fonts.Init(settings.FontScale, zoom);
+            SyncButtonFonts();
             Theme.Current = Theme.Build(settings);
             ToolStripManager.Renderer = new MenuRenderer(Theme.Current);
             BackColor = Theme.Current.Bg;
@@ -586,10 +633,12 @@ namespace SmartClipboard
             list.ClickAction = settings.ClickAction;
             extrasPanel.ClickPastes = settings.ClickAction == ClickAction.Paste;
             list.Density = settings.Density;
-            foreach (var b in new[] { btnAdd, btnTop, btnSettings, btnClose }) b.BgOverride = Theme.Current.HeaderBg;
+            Motion.Configure(settings.Animations);
+            foreach (var b in new[] { btnAdd, btnTop, btnSettings, btnEnlarge, btnClose }) b.BgOverride = Theme.Current.HeaderBg;
             search.ApplyTheme();
-            bottom.Hotkey = settings.HotkeyText;
-            bottom.SortBy = settings.SortBy;
+            scene.ApplyTheme();
+            modeBar.ApplyTheme();
+            footer.ApplyTheme();
             tips.SetToolTip(btnClose, "Hide (Esc / " + settings.HotkeyText + ")");
             tray.Text = "SNAG  ·  " + settings.HotkeyText;
             tray.Visible = !settings.HideTrayIcon;
@@ -636,8 +685,7 @@ namespace SmartClipboard
             btnTop.Toggled = settings.TopMost;
             if (iconHover) tips.SetToolTip(this, settings.Paused ? "Capture paused — click to resume" : "Click to pause capture");
             trayPause.Checked = settings.Paused;
-            bottom.Paused = settings.Paused;
-            bottom.Invalidate();
+            footer.Paused = settings.Paused;
             Invalidate(new Rectangle(0, 0, Width, HeaderHeight));
         }
 
@@ -654,6 +702,7 @@ namespace SmartClipboard
             settings.SortBy = settings.SortBy == SortMode.Recent ? SortMode.MostUsed : SortMode.Recent;
             settings.Save();
             RefreshView();
+            SyncStackBar();
             ShowToast(settings.SortBy == SortMode.MostUsed ? "Sorted by most used" : "Sorted by recent");
         }
 
@@ -676,46 +725,91 @@ namespace SmartClipboard
 
         // ---------- layout & painting ----------
 
+        /// <summary>Large windows draw everything bigger, in steps so that dragging an edge doesn't rebuild the fonts all the time.</summary>
+        static float ZoomFor(float width, float height)
+        {
+            float fit = Math.Min(width / 1500f, height / 860f);
+            return Math.Max(1f, Math.Min(1.6f, (float)Math.Floor(fit * 10f + 0.01f) / 10f));
+        }
+
+        void ApplyZoom()
+        {
+            float wanted = ZoomFor(ClientSize.Width / displayScale, ClientSize.Height / displayScale);
+            if (wanted == zoom) return;
+            zoom = wanted;
+            if (settingsForm != null && !settingsForm.IsDisposed) settingsForm.Close(); // it was laid out for the old size
+            Theme.Scale = displayScale * zoom;
+            Fonts.Init(settings.FontScale, zoom);
+            Theme.Current = Theme.Build(settings);
+            SyncButtonFonts();
+            search.ApplyTheme();
+            scene.ApplyTheme();
+            modeBar.ApplyTheme();
+            footer.ApplyTheme();
+        }
+
+        void SyncButtonFonts()
+        {
+            foreach (var b in new[] { btnAdd, btnTop, btnSettings }) b.GlyphFont = Fonts.Icon;
+            foreach (var b in new[] { btnEnlarge, btnClose }) b.GlyphFont = Fonts.IconSmall;
+        }
+
         void LayoutUi()
         {
             if (search == null || btnClose == null) return;
-            int w = ClientSize.Width, h = ClientSize.Height, m = S(12), edge = S(5);
-            int hh = HeaderHeight, bs = S(28), by = (hh - bs) / 2;
-            btnClose.SetBounds(w - S(10) - bs, by, bs, bs);
-            btnSettings.SetBounds(btnClose.Left - bs - S(2), by, bs, bs);
-            btnTop.SetBounds(btnSettings.Left - bs - S(2), by, bs, bs);
-            btnAdd.SetBounds(btnTop.Left - bs - S(2), by, bs, bs);
-            search.SetBounds(m, hh, w - m * 2, S(40));
+            ApplyZoom();
+            int w = ClientSize.Width, h = ClientSize.Height;
+            bool wide = w >= S(1100);
+            scene.Wide = wide;
+            if (wide) LayoutWide(w); else LayoutTall(w);
+            footer.SetBounds(0, h - S(54), w, S(54));
+            var content = new Rectangle(0, stackBar.Bottom, w, Math.Max(0, footer.Top - stackBar.Bottom));
+            list.Bounds = content;
+            extrasPanel.Bounds = content;
+            gifPanel.Bounds = content;
+            list.Relayout();
+        }
+
+        /// <summary>Two rows: logo, search and buttons, then heading, tabs and filters.</summary>
+        void LayoutWide(int w)
+        {
+            int bs = S(34), x = w - S(12), middle = S(48);
+            foreach (var b in new[] { btnClose, btnEnlarge, btnSettings, btnTop, btnAdd })
+            {
+                x -= bs;
+                b.SetBounds(x, middle - bs / 2, bs, bs);
+                x -= S(2);
+            }
+            int side = Math.Max(scene.LogoRect.Right + S(30), w - scene.StickersStart + S(16)), sw = Math.Min(S(820), w - side * 2);
+            search.SetBounds((w - sw) / 2, middle - S(24), sw, S(48));
+
+            int row = S(100), tabs = Math.Min(S(690), w - S(290) * 2), fw = S(120), fh = S(34);
+            modeBar.SetBounds((w - tabs) / 2, HeaderHeight, tabs, row);
+            stackBar.SetBounds(0, HeaderHeight, modeBar.Selected != AppMode.Fancy ? w - fw - S(20) : w - S(14), row);
+            filters.SetBounds(w - fw - S(18), HeaderHeight + (row - fh) / 2, fw, fh);
+        }
+
+        void LayoutTall(int w)
+        {
+            int bs = S(24), x = w - S(8);
+            foreach (var b in new[] { btnClose, btnEnlarge, btnSettings, btnTop, btnAdd })
+            {
+                x -= bs;
+                b.SetBounds(x, S(5), bs, bs);
+                x -= S(2);
+            }
+            search.SetBounds(S(8), HeaderHeight, w - S(16), S(44));
+            modeBar.SetBounds(0, search.Bottom, w, S(74));
+            int fw = S(98), fh = S(28);
             bool showFilter = modeBar.Selected != AppMode.Fancy;
-            int fw = S(104), fp = S(6);
-            if (showFilter) filters.SetBounds(search.Right - fw - fp, search.Top + fp, fw, search.Height - fp * 2);
-            search.RightInset = showFilter ? fw + S(4) : 0;
-            modeBar.SetBounds(m, search.Bottom + S(8), w - m * 2, S(30));
-            // A thin strip stays free at the bottom and sides so the window edge can still be grabbed to resize.
-            int bh = S(38);
-            bottom.SetBounds(edge, h - bh - edge, w - edge * 2, bh);
-            int contentTop = modeBar.Bottom + S(6);
-            int contentBottom = modeBar.Selected == AppMode.Clipboard ? bottom.Top : h - edge;
-            var contentRect = new Rectangle(edge, contentTop, w - edge * 2, Math.Max(0, contentBottom - contentTop));
-            list.Bounds = contentRect;
-            extrasPanel.Bounds = contentRect;
-            gifPanel.Bounds = contentRect;
+            stackBar.SetBounds(0, modeBar.Bottom, showFilter ? w - fw - S(14) : w - S(8), S(40));
+            filters.SetBounds(w - fw - S(14), stackBar.Top + (stackBar.Height - fh) / 2, fw, fh);
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            Theme t = Theme.Current;
-            Graphics g = e.Graphics;
-            g.Clear(t.Bg);
-            int hh = HeaderHeight, ic = S(22);
-            if (iconHover) Gfx.FillRound(g, t.SurfaceHover, IconHitRect, t.SmallRadius);
-            Color logoPrimary = settings.Paused ? t.SubText : t.Text;
-            Color logoAccent = settings.Paused ? Color.FromArgb(120, t.SubText) : t.Accent;
-            SnagLogo.Draw(g, new Rectangle(S(13), (hh - ic) / 2, ic, ic), logoPrimary, logoAccent, false);
-            int tx = S(13) + ic + S(8);
-            string title = "SNAG";
-            int maxTitleW = Math.Max(0, btnAdd.Left - tx - S(12));
-            TextRenderer.DrawText(g, title, Fonts.Title, new Rectangle(tx, 0, maxTitleW, hh), settings.Paused ? t.SubText : t.Text, Gfx.Line);
+            e.Graphics.Clear(Theme.Current.Bg);
+            if (e.ClipRectangle.Top < HeaderHeight) scene.Paint(e.Graphics, settings.Paused, iconHover);
         }
 
         // ---------- history ----------
@@ -726,7 +820,7 @@ namespace SmartClipboard
             if (zoomPopup != null) zoomPopup.HideZoom();
             hoverTimer.Stop();
             AppMode m = modeBar.Selected;
-            list.Visible = bottom.Visible = m == AppMode.Clipboard;
+            list.Visible = m == AppMode.Clipboard;
             extrasPanel.Visible = m == AppMode.Emoji || m == AppMode.Kaomoji || m == AppMode.Symbols || m == AppMode.Fancy;
             gifPanel.Visible = m == AppMode.Gifs;
             gifPanel.SetActive(m == AppMode.Gifs);
@@ -737,51 +831,78 @@ namespace SmartClipboard
                 case AppMode.Clipboard:
                     filters.Visible = true;
                     filters.CountProvider = idx => items.Count(it => MatchesFilter(it, idx));
-                    filters.SetOptions(FilterSelector.ClipLabels, FilterSelector.ClipGlyphs, saved);
-                    search.SetPlaceholder("Search clips…");
+                    filters.SetOptions(FilterSelector.ClipLabels, saved);
+                    search.SetPlaceholder("Find your stuff...");
                     tips.SetToolTip(btnAdd, "New snippet (Ctrl+N)");
                     break;
                 case AppMode.Emoji:
                     filters.Visible = true;
                     filters.CountProvider = null;
-                    filters.SetOptions(ExtrasData.EmojiCategories, null, saved);
+                    filters.SetOptions(ExtrasData.EmojiCategories, saved);
                     extrasPanel.SetCategories(ExtrasData.EmojiCategories, ExtrasData.EmojiCategoryIcons, saved);
-                    search.SetPlaceholder("Search emojis…");
+                    search.SetPlaceholder("Find a feeling...");
                     tips.SetToolTip(btnAdd, "Add custom emoji (Ctrl+N)");
                     break;
                 case AppMode.Kaomoji:
                     filters.Visible = true;
                     filters.CountProvider = null;
-                    filters.SetOptions(ExtrasData.KaomojiCategories, null, saved);
+                    filters.SetOptions(ExtrasData.KaomojiCategories, saved);
                     extrasPanel.SetCategories(ExtrasData.KaomojiCategories, null, saved);
-                    search.SetPlaceholder("Search kaomojis…");
+                    search.SetPlaceholder("Find a face...");
                     tips.SetToolTip(btnAdd, "Add custom kaomoji (Ctrl+N)");
                     break;
                 case AppMode.Symbols:
                     filters.Visible = true;
                     filters.CountProvider = null;
-                    filters.SetOptions(ExtrasData.SymbolCategories, null, saved);
+                    filters.SetOptions(ExtrasData.SymbolCategories, saved);
                     extrasPanel.SetCategories(ExtrasData.SymbolCategories, null, saved);
-                    search.SetPlaceholder("Search symbols…");
+                    search.SetPlaceholder("Find a symbol...");
                     tips.SetToolTip(btnAdd, "Add custom symbol (Ctrl+N)");
                     break;
                 case AppMode.Gifs:
                     filters.Visible = true;
                     filters.CountProvider = null;
-                    filters.SetOptions(GifPanel.FilterLabels, null, saved);
-                    search.SetPlaceholder("Search GIFs…");
+                    filters.SetOptions(GifPanel.FilterLabels, saved);
+                    search.SetPlaceholder("Find a GIF...");
                     tips.SetToolTip(btnAdd, "Add local GIF (Ctrl+N)");
                     break;
                 case AppMode.Fancy:
                     filters.Visible = false;
                     filters.CountProvider = null;
                     extrasPanel.SetCategories(null, null, 0);
-                    search.SetPlaceholder("Type text to stylize (or uses latest clip)…");
+                    search.SetPlaceholder("Type something to dress up...");
                     tips.SetToolTip(btnAdd, "New snippet (Ctrl+N)");
                     break;
             }
             LayoutUi();
             RefreshActiveView(true);
+            SyncStackBar();
+            UpdateFooterHint();
+            if (m == AppMode.Clipboard) list.PlayEntrance();
+            else extrasPanel.PlayEntrance();
+        }
+
+        static readonly string[] Headlines = { "The Stack.", "The Feels.", "The Faces.", "The Signs.", "The Loops.", "The Drip." };
+
+        /// <summary>Index of the pinned or favorites filter for the current mode, or -1.</summary>
+        int StarredFilter
+        {
+            get { return modeBar.Selected == AppMode.Fancy ? -1 : filters.IndexOf(modeBar.Selected == AppMode.Clipboard ? "Pinned" : "Favs"); }
+        }
+
+        void SyncStackBar()
+        {
+            int starred = StarredFilter;
+            stackBar.SetTitle(Headlines[(int)modeBar.Selected], starred >= 0, modeBar.Selected == AppMode.Clipboard);
+            stackBar.SetState(starred >= 0 && filters.Selected == starred, settings.SortBy == SortMode.MostUsed);
+        }
+
+        void ToggleStarred() { filters.Choose(filters.Selected == StarredFilter ? 0 : StarredFilter); }
+
+        void UpdateFooterHint()
+        {
+            AppMode m = modeBar.Selected; // not Visible: that is false for every panel until the window is shown
+            footer.SetHint(m == AppMode.Clipboard ? null : m == AppMode.Gifs ? gifPanel.Hint : extrasPanel.Hint);
         }
 
         void SyncExtrasTabs()
@@ -928,7 +1049,7 @@ namespace SmartClipboard
             if (it.Pinned && settings.PinnedOnTop) return ClipList.PinnedSection;
             if (settings.SortBy == SortMode.MostUsed) return "Most used";
             int days = (DateTime.Today - it.Time.Date).Days;
-            return days <= 0 ? "Today" : days == 1 ? "Yesterday" : days < 7 ? "Last 7 days" : "Older";
+            return days <= 0 ? ClipList.TodaySection : days == 1 ? "Yesterday" : days < 7 ? "Last 7 days" : "Older";
         }
 
         static bool MatchesFilter(ClipItem it, int f)
@@ -947,12 +1068,9 @@ namespace SmartClipboard
 
         void UpdateBottom()
         {
-            bottom.SelectedCount = list.Selection.Count;
-            bottom.SelectionAllFiles = list.Selection.Count > 0 && list.Selection.All(x => x.HasPaths);
-            bottom.TotalCount = items.Count;
-            bottom.Limit = settings.MaxItems;
-            bottom.SortBy = settings.SortBy;
-            bottom.Invalidate();
+            bool clips = modeBar.Selected == AppMode.Clipboard;
+            footer.SetSelection(clips ? list.Selection.Count : 0, list.Selection.Count > 0 && list.Selection.All(x => x.HasPaths));
+            stackBar.SetCount(clips ? list.Items.Count : modeBar.Selected == AppMode.Gifs ? gifPanel.ItemCount : extrasPanel.ItemCount);
         }
 
         void ScheduleSave()
@@ -982,7 +1100,7 @@ namespace SmartClipboard
             m.Items.Add(new ToolStripSeparator());
             AddMenu(m.Items, "Custom…", null, OpenSettings);
             m.Closed += (s, e) => BeginInvoke((MethodInvoker)(() => m.Dispose()));
-            m.Show(new Point(screen.X, screen.Y - m.PreferredSize.Height - S(4)));
+            m.Show(new Point(screen.X, screen.Y + S(4)));
         }
 
         void SetLimit(int limit)
@@ -1125,9 +1243,12 @@ namespace SmartClipboard
                 BeginInvoke((MethodInvoker)delegate
                 {
                     if (it.Thumb != null && b != null) it.Thumb.Dispose();
-                    if (b != null) it.Thumb = b;
+                    bool first = b != null && !it.HasThumb;
+                    if (b != null) { it.Thumb = b; it.HasThumb = true; }
                     if (meta != null) it.Meta = meta;
-                    list.Invalidate();
+                    if (b != null && !Visible) { it.Thumb.Dispose(); it.Thumb = null; it.ThumbRequested = false; }
+                    if (first && it.Kind == ClipKind.Files) list.Relayout(); // a thumbnail turns the card into a picture card
+                    else list.Invalidate();
                 });
             }
             catch { if (b != null) b.Dispose(); }
@@ -1306,6 +1427,23 @@ namespace SmartClipboard
             }
             RefreshView();
             ScheduleSave();
+        }
+
+        void OpenItem(ClipItem it)
+        {
+            if (it.Kind == ClipKind.Files) { Open(it.Files[0]); return; }
+            if (it.Kind == ClipKind.Image)
+            {
+                string file = ClipData.ExportImageToTemp(it);
+                if (file != null) Open(file);
+                return;
+            }
+            OpenLink(it.Text.Trim());
+        }
+
+        static void OpenLink(string link)
+        {
+            Open(link.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? "https://" + link : link);
         }
 
         void ClearHistory()
@@ -1525,7 +1663,7 @@ namespace SmartClipboard
                 switch (it.TextKind)
                 {
                     case TextKind.Link:
-                        AddMenu(c, "Open link", null, () => Open(t.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? "https://" + t : t));
+                        AddMenu(c, "Open link", null, () => OpenLink(t));
                         break;
                     case TextKind.Email:
                         AddMenu(c, "Write an email", null, () => Open("mailto:" + t));
@@ -1601,10 +1739,14 @@ namespace SmartClipboard
             bool searchEmpty = search.Box.TextLength == 0;
             switch (key)
             {
-                case Keys.Down: list.MoveCursor(1, shift); return true;
-                case Keys.Up: list.MoveCursor(-1, shift); return true;
-                case Keys.PageDown: list.MoveCursor(6, shift); return true;
-                case Keys.PageUp: list.MoveCursor(-6, shift); return true;
+                case Keys.Down: list.MoveRows(1, shift); return true;
+                case Keys.Up: list.MoveRows(-1, shift); return true;
+                case Keys.PageDown: list.MoveRows(6, shift); return true;
+                case Keys.PageUp: list.MoveRows(-6, shift); return true;
+                case Keys.Left:
+                case Keys.Right:
+                    if (searchEmpty && !ctrl && list.Visible && list.Columns > 1) { list.MoveCursor(key == Keys.Left ? -1 : 1, shift); return true; }
+                    break;
                 case Keys.Home:
                     if (ctrl || searchEmpty) { list.MoveCursor(-1000000, shift); return true; }
                     break;
@@ -1672,6 +1814,7 @@ namespace SmartClipboard
                     if (ctrl) { var tg = KeyboardTargets(); if (tg.Count > 0) TogglePin(tg); return true; }
                     break;
                 case Keys.F:
+                case Keys.K:
                     if (ctrl) { search.Box.Focus(); search.Box.SelectAll(); return true; }
                     break;
                 case Keys.Tab:
