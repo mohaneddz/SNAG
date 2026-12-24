@@ -60,7 +60,7 @@ namespace SmartClipboard
         ClipItem pendingHover;
         Rectangle pendingHoverRect;
         SettingsForm settingsForm;
-        bool keyboardMode, exiting, startHidden, openSettingsOnStart, enlarged;
+        bool extrasReleased, keyboardMode, exiting, startHidden, openSettingsOnStart, enlarged;
         Rectangle restoreBounds;
         Point lastPointer;
         int pasteWaitStart;
@@ -175,11 +175,10 @@ namespace SmartClipboard
             tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) ToggleVisible(); };
 
             hoverTimer.Tick += (s, e) => ShowPreviewNow();
-            saveTimer.Tick += (s, e) => { saveTimer.Stop(); HistoryStore.Save(items, settings.PersistHistory); };
+            saveTimer.Tick += (s, e) => { saveTimer.Stop(); HistoryStore.Save(items, settings.PersistHistory); TrimSoon(); };
             captureTimer.Tick += (s, e) => CaptureClipboard();
             pasteTimer.Tick += PasteTick;
             clockTimer.Tick += (s, e) => list.Invalidate();
-            clockTimer.Start();
             trimTimer.Tick += (s, e) => TrimMemory();
 
             winEventProc = OnForegroundChanged;
@@ -212,6 +211,7 @@ namespace SmartClipboard
                 startHidden = false;
                 if (!IsHandleCreated) CreateHandle();
                 base.SetVisibleCore(false);
+                TrimSoon();
                 return;
             }
             base.SetVisibleCore(value);
@@ -283,6 +283,7 @@ namespace SmartClipboard
                 case Native.WM_CLIPBOARDUPDATE:
                     captureTimer.Stop();
                     captureTimer.Start(); // debounce bursts of updates
+                    TrimSoon();
                     break;
                 case Native.WM_HOTKEY:
                     if ((int)m.WParam == HotkeyId) { OnHotkey(); return; }
@@ -334,10 +335,17 @@ namespace SmartClipboard
             if (Visible)
             {
                 trimTimer.Stop();
+                clockTimer.Start();
+                if (extrasReleased)
+                {
+                    extrasReleased = false;
+                    if (extrasPanel.Visible) extrasPanel.Restore(() => RefreshActiveView(true));
+                }
                 Motion.Resume();
                 PlayEntrance();
                 return;
             }
+            clockTimer.Stop();
             Motion.Suspend();
             ColorEmoji.ClearCache();
             foreach (ClipItem it in items)
@@ -348,6 +356,14 @@ namespace SmartClipboard
                 it.ThumbRequested = false;
             }
             BufferedGraphicsManager.Current.Invalidate();
+            TrimSoon();
+        }
+
+        /// <summary>Called after hiding and after any work done while hidden, such as saving a new copy.</summary>
+        void TrimSoon()
+        {
+            if (Visible) return;
+            trimTimer.Stop();
             trimTimer.Start();
         }
 
@@ -356,6 +372,9 @@ namespace SmartClipboard
         {
             trimTimer.Stop();
             if (Visible) return;
+            extrasReleased = true;
+            extrasPanel.ReleaseItems();
+            ExtrasData.Release();
             GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
             GC.Collect();
             GC.WaitForPendingFinalizers();
