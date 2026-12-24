@@ -16,6 +16,7 @@ namespace SmartClipboard
     internal enum FontScale { Small, Normal, Large }
     internal enum PathFormat { Standard, Quoted, ForwardSlashes }
     internal enum SortMode { Recent, MostUsed }
+    internal enum ClickAction { Copy, Paste, Select }
 
     /// <summary>User preferences, persisted as a simple key=value file in the data folder.</summary>
     internal class AppSettings
@@ -40,7 +41,7 @@ namespace SmartClipboard
         public string HotkeyKey = "V";
 
         // Pasting & Paths
-        public bool ClickToPaste = true;
+        public ClickAction ClickAction = ClickAction.Copy;
         public bool HideAfterPaste = false;
         public bool MovePastedToTop = false;
         public bool KeepFormatting = true;
@@ -146,6 +147,12 @@ namespace SmartClipboard
                     if (key == "Compact")
                     {
                         if (val.Trim().Equals("true", StringComparison.OrdinalIgnoreCase)) s.Density = CardDensity.Compact;
+                        continue;
+                    }
+                    if (key == "ClickToPaste")
+                    {
+                        // Older versions pasted by default, so only an explicit "select" choice carries over.
+                        if (val.Trim().Equals("false", StringComparison.OrdinalIgnoreCase)) s.ClickAction = ClickAction.Select;
                         continue;
                     }
                     FieldInfo f = typeof(AppSettings).GetField(key, BindingFlags.Public | BindingFlags.Instance);

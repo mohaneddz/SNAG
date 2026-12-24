@@ -38,6 +38,7 @@ namespace SmartClipboard
     internal class GifPanel : FlatControl
     {
         public event Action<string> PasteFileRequested;
+        public event Action<string> CopyFileRequested;
         public event Action<string> PasteUrlRequested;
         public event Action<string> CopyUrlRequested;
         public event Action OpenSettingsRequested;
@@ -367,12 +368,17 @@ namespace SmartClipboard
             });
         }
 
-        void ActivateEntry(GifEntry entry)
+        bool ClickPastes { get { return settings.ClickAction == ClickAction.Paste; } }
+
+        /// <summary>Copies or pastes the GIF as a file, downloading it first when it is online (falls back to its URL).</summary>
+        void ActivateEntry(GifEntry entry, bool paste)
         {
             if (entry == null) return;
+            Action<string> onFile = paste ? PasteFileRequested : CopyFileRequested;
+            Action<string> onUrl = paste ? PasteUrlRequested : CopyUrlRequested;
             if (entry.IsLocal && File.Exists(entry.LocalPath))
             {
-                if (PasteFileRequested != null) PasteFileRequested(entry.LocalPath);
+                if (onFile != null) onFile(entry.LocalPath);
                 return;
             }
             if (string.IsNullOrEmpty(entry.FullUrl)) return;
@@ -387,11 +393,11 @@ namespace SmartClipboard
                     {
                         if (cached != null)
                         {
-                            if (PasteFileRequested != null) PasteFileRequested(cached);
+                            if (onFile != null) onFile(cached);
                         }
-                        else if (PasteUrlRequested != null)
+                        else if (onUrl != null)
                         {
-                            PasteUrlRequested(url);
+                            onUrl(url);
                         }
                     });
                 }
@@ -463,8 +469,12 @@ namespace SmartClipboard
         {
             var m = new ContextMenuStrip { Font = Fonts.Ui, ShowImageMargin = false };
             var pasteItem = new ToolStripMenuItem("Paste GIF file") { Font = Fonts.UiSemi };
-            pasteItem.Click += (s, e) => ActivateEntry(entry);
+            pasteItem.Click += (s, e) => ActivateEntry(entry, true);
             m.Items.Add(pasteItem);
+
+            var copyItem = new ToolStripMenuItem("Copy GIF file");
+            copyItem.Click += (s, e) => ActivateEntry(entry, false);
+            m.Items.Add(copyItem);
 
             string favKey = GifFavKey(entry);
             bool isFav = ExtrasData.IsFavorite("gif", favKey);
@@ -695,7 +705,7 @@ namespace SmartClipboard
             }
             int idx = HitTest(e.Location);
             if (idx < 0 || idx >= entries.Count) return;
-            if (e.Button == MouseButtons.Left) ActivateEntry(entries[idx]);
+            if (e.Button == MouseButtons.Left) ActivateEntry(entries[idx], ClickPastes);
             else if (e.Button == MouseButtons.Middle)
             {
                 bool added = ExtrasData.ToggleFavorite("gif", GifFavKey(entries[idx]));
@@ -783,7 +793,7 @@ namespace SmartClipboard
             // Footer hint
             int fy = Height - FooterHeight;
             using (var p = new Pen(t.Border)) g.DrawLine(p, S(8), fy, Width - S(8), fy);
-            string foot = !string.IsNullOrEmpty(statusMsg) ? statusMsg : "Click a GIF to paste  ·  Right-click for URL or save";
+            string foot = !string.IsNullOrEmpty(statusMsg) ? statusMsg : (ClickPastes ? "Click a GIF to paste" : "Click a GIF to copy") + "  ·  Right-click for URL or save";
             TextRenderer.DrawText(g, foot, Fonts.UiSmall, new Rectangle(S(10), fy, Math.Max(0, Width - S(20)), FooterHeight), t.SubText, Gfx.Line);
         }
 

@@ -11,6 +11,7 @@ namespace SmartClipboard
     /// </summary>
     internal class ExtrasPanel : FlatControl
     {
+        public event Action<ExtraItem> ItemClicked;
         public event Action<ExtraItem> ItemPasteRequested;
         public event Action<ExtraItem> ItemCopyRequested;
         public event Action<ExtraItem> ItemFavoriteToggled;
@@ -100,6 +101,8 @@ namespace SmartClipboard
         }
 
         public int ItemCount { get { return items.Count; } }
+        public bool ClickPastes;
+        string ClickHint { get { return ClickPastes ? "Click to paste" : "Click to copy"; } }
 
         public ExtraItem FirstItem
         {
@@ -432,7 +435,7 @@ namespace SmartClipboard
             ExtraItem it = items[idx];
             if (e.Button == MouseButtons.Left)
             {
-                if (ItemPasteRequested != null) ItemPasteRequested(it);
+                if (ItemClicked != null) ItemClicked(it);
             }
             else if (e.Button == MouseButtons.Middle)
             {
@@ -669,7 +672,7 @@ namespace SmartClipboard
                 }
                 else if (mode == AppMode.Fancy)
                 {
-                    hint = hi.Name + "  ·  Click to paste  ·  Right-click to copy";
+                    hint = hi.Name + "  ·  " + ClickHint + "  ·  Right-click for menu";
                 }
                 else
                 {
@@ -679,8 +682,8 @@ namespace SmartClipboard
             else
             {
                 hint = mode == AppMode.Fancy
-                    ? "Type to stylize  ·  Click to paste  ·  Right-click to favorite"
-                    : items.Count + " items  ·  Click to paste  ·  Right-click for menu / fav";
+                    ? "Type to stylize  ·  " + ClickHint + "  ·  Right-click for menu"
+                    : items.Count + " items  ·  " + ClickHint + "  ·  Right-click for menu";
             }
             TextRenderer.DrawText(g, hint, Fonts.UiSmall, new Rectangle(textX, barY, Math.Max(0, Width - textX - S(10)), PreviewBarHeight), t.SubText, Gfx.Line);
         }

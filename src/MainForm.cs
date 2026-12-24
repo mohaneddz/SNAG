@@ -15,8 +15,8 @@ using Timer = System.Windows.Forms.Timer;
 namespace SmartClipboard
 {
     /// <summary>
-    /// The clipboard window. By default it never takes focus (WS_EX_NOACTIVATE), so clicking an item pastes
-    /// straight into the app you were typing in and the window stays open. It switches to "keyboard mode"
+    /// The clipboard window. Clicking an item copies it (or pastes, if set that way). By default the window never
+    /// takes focus (WS_EX_NOACTIVATE), so the app you were typing in stays active and the window stays open. It switches to "keyboard mode"
     /// (focusable) when opened with the hotkey, when you click the search box, or when you start a
     /// Ctrl/Shift multi-selection; pasting then hands focus back to the previous app first.
     /// </summary>
@@ -105,6 +105,7 @@ namespace SmartClipboard
             modeBar.Changed += OnModeChanged;
             search.Box.TextChanged += (s, e) => RefreshActiveView(false);
             filters.Changed += () => { modeFilters[(int)modeBar.Selected] = filters.Selected; SyncExtrasTabs(); RefreshActiveView(true); };
+            extrasPanel.ItemClicked += it => { if (settings.ClickAction == ClickAction.Paste) OnExtraPaste(it); else OnExtraCopy(it); };
             extrasPanel.ItemPasteRequested += OnExtraPaste;
             extrasPanel.ItemCopyRequested += OnExtraCopy;
             extrasPanel.ItemFavoriteToggled += OnExtraFavorite;
@@ -118,12 +119,14 @@ namespace SmartClipboard
                 RefreshActiveView(true);
             };
             gifPanel.PasteFileRequested += PasteGifFile;
+            gifPanel.CopyFileRequested += CopyGifFile;
             gifPanel.PasteUrlRequested += PasteText;
             gifPanel.CopyUrlRequested += url => CopyTextValue(url, "Copied GIF URL");
             gifPanel.OpenSettingsRequested += OpenSettings;
             gifPanel.ToastRequested += msg => ShowToast(msg);
             gifPanel.ZoomChanged += (ge, rect) => { if (ge == null) zoomPopup.HideZoom(); else zoomPopup.ShowGif(ge, rect, Bounds); };
             list.PasteRequested += PasteItems;
+            list.ItemClicked += CopyClicked;
             list.ContextRequested += ShowItemMenu;
             list.CopyRequested += it => CopyItemOrPath(new List<ClipItem> { it });
             list.PinToggled += it => TogglePin(new List<ClipItem> { it });
@@ -577,7 +580,8 @@ namespace SmartClipboard
             TopMost = settings.TopMost;
             double op = Math.Max(60, Math.Min(100, settings.Opacity)) / 100.0;
             if (Math.Abs(Opacity - op) > 0.001) Opacity = op;
-            list.ClickToPaste = settings.ClickToPaste;
+            list.ClickAction = settings.ClickAction;
+            extrasPanel.ClickPastes = settings.ClickAction == ClickAction.Paste;
             list.Density = settings.Density;
             foreach (var b in new[] { btnAdd, btnTop, btnSettings, btnClose }) b.BgOverride = Theme.Current.HeaderBg;
             search.ApplyTheme();
@@ -898,6 +902,12 @@ namespace SmartClipboard
             if (d != null) RunPaste(new List<DataObject> { d });
         }
 
+        void CopyGifFile(string path)
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
+            if (SetClipboard(ClipData.FileData(new[] { path }))) ShowToast("Copied GIF");
+        }
+
         void RefreshView()
         {
             if (search == null) return;
@@ -1176,6 +1186,8 @@ namespace SmartClipboard
 
         void PasteTick(object sender, EventArgs e)
         {
+            // The previous app can take a moment to come back to the front; until then Ctrl+V would hit our search box.
+            if (IsOurs(Native.GetForegroundWindow()) && unchecked(Environment.TickCount - pasteWaitStart) < 600) return;
             // Wait (briefly) until the user lets go of Shift/Ctrl/Alt so they don't mix into our Ctrl+V.
             if (Native.ModifiersDown() && unchecked(Environment.TickCount - pasteWaitStart) < 1500) return;
             PasteNext();
@@ -1188,6 +1200,12 @@ namespace SmartClipboard
         {
             if (pasteQueue.Count == 0) return;
             if (!SetClipboard(pasteQueue.Dequeue())) { pasteQueue.Clear(); return; }
+            if (IsOurs(Native.GetForegroundWindow()))
+            {
+                pasteQueue.Clear();
+                ShowToast("Copied. Click into an app to paste it");
+                return;
+            }
             Native.SendCtrlV();
         }
 
@@ -1196,6 +1214,13 @@ namespace SmartClipboard
             if (d == null) return false;
             try { Clipboard.SetDataObject(d, true, 6, 40); return true; }
             catch { return false; }
+        }
+
+        void CopyClicked(ClipItem it)
+        {
+            it.Uses++;
+            ScheduleSave();
+            CopyOnly(new List<ClipItem> { it });
         }
 
         void CopyOnly(List<ClipItem> targets, bool forceFiles = false)

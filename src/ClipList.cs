@@ -17,12 +17,13 @@ namespace SmartClipboard
         public readonly List<ClipItem> Selection = new List<ClipItem>(); // in the order the user picked them
         public int CursorIndex = -1;
         public bool KeyboardActive;
-        public bool ClickToPaste = true;
+        public ClickAction ClickAction = ClickAction.Copy;
         public CardDensity Density = CardDensity.Comfortable;
         public string EmptyTitle = "", EmptyHint = "";
 
         public event Action<List<ClipItem>, bool> PasteRequested;     // items, plain text
         public event Action<ClipItem, Point> ContextRequested;          // item, screen point
+        public event Action<ClipItem> ItemClicked;                      // plain click while ClickAction is Copy
         public event Action<ClipItem> CopyRequested, PinToggled, DeleteRequested, ThumbNeeded;
         public event Action<ClipItem, Rectangle> HoverChanged;          // item (or null), screen rect
         public event Action<ClipItem, Rectangle> ZoomChanged;           // hold-to-zoom item (or null), screen rect
@@ -439,7 +440,12 @@ namespace SmartClipboard
                     anchor = CursorIndex = idx;
                     RaiseSelection();
                 }
-                else if (ClickToPaste)
+                else if (ClickAction == ClickAction.Copy)
+                {
+                    anchor = CursorIndex = idx;
+                    if (ItemClicked != null) ItemClicked(it);
+                }
+                else if (ClickAction == ClickAction.Paste)
                 {
                     // Ignore the second click of a double-click so it doesn't paste twice.
                     bool isDouble = idx == lastClickIndex && unchecked(Environment.TickCount - lastClickTick) < SystemInformation.DoubleClickTime;
@@ -472,7 +478,7 @@ namespace SmartClipboard
         protected override void OnMouseDoubleClick(MouseEventArgs e)
         {
             base.OnMouseDoubleClick(e);
-            if (ClickToPaste || e.Button != MouseButtons.Left) return;
+            if (ClickAction != ClickAction.Select || e.Button != MouseButtons.Left) return;
             int idx = HitTest(e.Location);
             if (idx >= 0) RequestPaste(Selection.Count > 1 && Selection.Contains(Items[idx]) ? new List<ClipItem>(Selection) : new List<ClipItem> { Items[idx] }, false);
         }
