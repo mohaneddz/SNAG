@@ -93,9 +93,10 @@ namespace SmartClipboard
             float left = r.X + Theme.S(16) + icon + gap, room = r.Right - Theme.S(12) - left;
             using (var b = new SolidBrush(t.Ink))
             using (var f = new StringFormat(StringFormat.GenericTypographic) { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+            using (var path = new GraphicsPath())
             {
-                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
-                g.DrawString(text, Fonts.Sticker, b, new RectangleF(left, -h / 2f, room, h), f);
+                path.AddString(text, Fonts.Sticker.FontFamily, (int)Fonts.Sticker.Style, Gfx.EmSize(g, Fonts.Sticker), new RectangleF(left, -h / 2f, room, h), f);
+                g.FillPath(b, path);
             }
             g.Restore(state);
         }

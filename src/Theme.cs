@@ -403,10 +403,38 @@ namespace SmartClipboard
         /// <summary>GDI+ text centered on a point. Unlike TextRenderer it follows rotation and scale.</summary>
         public static void FreeText(Graphics g, string text, Font f, Color c, float x, float y)
         {
-            var old = g.TextRenderingHint;
-            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
-            using (var b = new SolidBrush(c)) g.DrawString(text, f, b, x, y, centered);
-            g.TextRenderingHint = old;
+            using (var b = new SolidBrush(c))
+            {
+                if (IsTilted(g))
+                {
+                    // GDI+ keeps a glyph cache for every angle and scale it ever draws, so moving text is filled as a path.
+                    var smoothing = g.SmoothingMode;
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    using (var path = new GraphicsPath())
+                    {
+                        path.AddString(text, f.FontFamily, (int)f.Style, EmSize(g, f), new PointF(x, y), centered);
+                        g.FillPath(b, path);
+                    }
+                    g.SmoothingMode = smoothing;
+                    return;
+                }
+                var old = g.TextRenderingHint;
+                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+                g.DrawString(text, f, b, x, y, centered);
+                g.TextRenderingHint = old;
+            }
+        }
+
+        /// <summary>Font size in the units GraphicsPath.AddString expects.</summary>
+        public static float EmSize(Graphics g, Font f) { return f.SizeInPoints * g.DpiY / 72f; }
+
+        static bool IsTilted(Graphics g)
+        {
+            using (Matrix m = g.Transform)
+            {
+                float[] e = m.Elements;
+                return e[0] != 1f || e[1] != 0f || e[2] != 0f || e[3] != 1f;
+            }
         }
 
         public static SizeF FreeSize(Graphics g, string text, Font f)
