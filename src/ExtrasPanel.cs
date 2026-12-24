@@ -157,6 +157,16 @@ namespace SmartClipboard
             Invalidate();
         }
 
+        /// <summary>Lets go of the shown items while the window is hidden; Restore puts them back at the same scroll position.</summary>
+        public void ReleaseItems() { items = new List<ExtraItem>(); }
+
+        public void Restore(Action fill)
+        {
+            int y = scrollY;
+            fill();
+            scrollY = Math.Min(y, maxScroll);
+        }
+
         public void SetData(AppMode newMode, List<ExtraItem> newItems)
         {
             mode = newMode;

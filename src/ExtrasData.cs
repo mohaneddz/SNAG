@@ -66,7 +66,7 @@ namespace SmartClipboard
             "All", "Favs", "Recent", "Custom", "Arrows", "Math", "Currency", "Greek", "Stars", "Checks", "Marks", "Superscript", "Subscript", "Fractions", "Numbers", "Keys", "Box"
         };
 
-        // Declared before Symbols, which is built from them. Unicode only has some letters raised or lowered. Raised capitals without a form of their own borrow the small one.
+        // Unicode only has some letters raised or lowered. Raised capitals without a form of their own borrow the small one.
         static readonly Dictionary<char, string> SuperscriptMap = BuildScript(
             "0123456789+-=()abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZβγδθφχ",
             "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖᑫʳˢᵗᵘᵛʷˣʸᶻᴬᴮᶜᴰᴱᶠᴳᴴᴵᴶᴷᴸᴹᴺᴼᴾᑫᴿˢᵀᵁⱽᵂˣʸᶻᵝᵞᵟᶿᵠᵡ");
@@ -74,9 +74,13 @@ namespace SmartClipboard
             "0123456789+-=()aehijklmnoprstuvxβγρφχ",
             "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓᵦᵧᵨᵩᵪ");
 
-        public static readonly List<ExtraItem> Emojis = LoadEmbeddedEmojis();
-        public static readonly List<ExtraItem> Kaomojis = BuildKaomojis();
-        public static readonly List<ExtraItem> Symbols = BuildSymbols();
+        static List<ExtraItem> emojis, kaomojis, symbols;
+        public static List<ExtraItem> Emojis { get { return emojis ?? (emojis = LoadEmbeddedEmojis()); } }
+        public static List<ExtraItem> Kaomojis { get { return kaomojis ?? (kaomojis = BuildKaomojis()); } }
+        public static List<ExtraItem> Symbols { get { return symbols ?? (symbols = BuildSymbols()); } }
+
+        /// <summary>Drops the catalogs; each is rebuilt when its tab is next opened.</summary>
+        public static void Release() { emojis = kaomojis = symbols = null; }
 
         static readonly Dictionary<string, List<string>> recents = new Dictionary<string, List<string>>();
         static readonly Dictionary<string, List<string>> favorites = new Dictionary<string, List<string>>();
