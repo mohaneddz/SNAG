@@ -176,8 +176,8 @@ namespace SmartClipboard
             if (mode == AppMode.Emoji && tabIcons != null && tabIcons.Length == tabLabels.Length)
             {
                 // Fit all emoji category icons evenly across the width
-                int avail = Math.Max(S(120), Width - padX * 2);
                 int n = tabLabels.Length;
+                int avail = Math.Min(S(64) * n, Math.Max(S(120), Width - padX * 2));
                 int tw = Math.Max(S(26), avail / n);
                 for (int i = 0; i < n; i++)
                 {
@@ -215,6 +215,11 @@ namespace SmartClipboard
             else if (r.Right - tabScrollX > Width - padX) tabScrollX = Math.Min(maxTabScrollX, r.Right - Width + padX);
         }
 
+        /// <summary>Wide windows get bigger glyphs instead of just more of them.</summary>
+        bool Roomy { get { return Width >= S(900); } }
+        int EmojiSize { get { return S(Roomy ? 32 : 22); } }
+        Font SymbolFace { get { return Roomy ? Fonts.SymbolLarge : Fonts.SymbolFont; } }
+
         void RecalcLayout()
         {
             padX = S(14);
@@ -226,28 +231,28 @@ namespace SmartClipboard
 
             if (mode == AppMode.Emoji)
             {
-                int target = S(42);
+                int target = S(Roomy ? 58 : 42);
                 cols = Math.Max(5, (availW + gap) / (target + gap));
                 cellW = (availW - gap * (cols - 1)) / cols;
-                cellH = S(42);
+                cellH = S(Roomy ? 56 : 42);
             }
             else if (mode == AppMode.Symbols)
             {
-                int target = S(42);
+                int target = S(Roomy ? 56 : 42);
                 cols = Math.Max(4, (availW + gap) / (target + gap));
                 cellW = (availW - gap * (cols - 1)) / cols;
-                cellH = S(40);
+                cellH = S(Roomy ? 54 : 40);
             }
             else if (mode == AppMode.Kaomoji)
             {
-                cols = availW >= S(460) ? 3 : 2;
+                cols = Math.Max(availW >= S(460) ? 3 : 2, availW / S(210));
                 cellW = (availW - gap * (cols - 1)) / cols;
                 cellH = S(42);
             }
             else // Fancy
             {
-                cols = 1;
-                cellW = availW;
+                cols = Math.Max(1, availW / S(370));
+                cellW = (availW - gap * (cols - 1)) / cols;
                 cellH = S(52);
             }
 
@@ -562,7 +567,7 @@ namespace SmartClipboard
                 g.SetClip(new Rectangle(0, viewTop, Width, viewH));
                 int strideX = cellW + gap;
                 int strideY = cellH + gap;
-                int emojiFontPx = S(22);
+                int emojiFontPx = EmojiSize;
                 Rectangle hovered = Rectangle.Empty;
 
                 for (int s = 0; s < sections.Count; s++)
@@ -612,7 +617,7 @@ namespace SmartClipboard
                             }
                             else if (mode == AppMode.Symbols)
                             {
-                                TextRenderer.DrawText(g, it.Value, Fonts.SymbolFont, rect, t.Text, Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
+                                TextRenderer.DrawText(g, it.Value, SymbolFace, rect, t.Text, Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
                             }
                             else if (mode == AppMode.Kaomoji)
                             {
@@ -709,9 +714,9 @@ namespace SmartClipboard
             }
             if (mode == AppMode.Emoji)
             {
-                if (!ColorEmoji.Draw(g, it.Value, Rectangle.Round(r), S(22), t.Ink)) Gfx.FreeText(g, it.Value, Fonts.EmojiFont, t.Ink, 0, 0);
+                if (!ColorEmoji.Draw(g, it.Value, Rectangle.Round(r), EmojiSize, t.Ink)) Gfx.FreeText(g, it.Value, Fonts.EmojiFont, t.Ink, 0, 0);
             }
-            else if (mode == AppMode.Symbols) Gfx.FreeText(g, it.Value, Fonts.SymbolFont, t.Ink, 0, 0);
+            else if (mode == AppMode.Symbols) Gfx.FreeText(g, it.Value, SymbolFace, t.Ink, 0, 0);
             g.Restore(state);
             if (!wide) return;
             if (mode == AppMode.Kaomoji) TextRenderer.DrawText(g, it.Value, Fonts.Ui, cell, t.Ink, Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);

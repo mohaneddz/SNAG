@@ -278,44 +278,47 @@ namespace SmartClipboard
 
     internal static class Fonts
     {
-        public static Font Ui, UiSmall, UiTab, UiSemi, Title, Mono, Card, CardLink, CodeLine, Shape, ShapeIcon, Headline, Logo, Sticker, TileMark, Tiny, Icon, IconSmall, IconLarge, EmojiFont, SymbolFont;
+        public static Font Ui, UiSmall, UiTab, UiSemi, Title, Mono, Card, CardLink, CodeLine, Shape, ShapeIcon, Headline, Logo, Sticker, TileMark, Tiny, Icon, IconSmall, IconLarge, EmojiFont, SymbolFont, SymbolLarge;
         /// <summary>Rendered line heights. Font.Height ignores the display scale, so these are measured.</summary>
         public static int UiLine, MonoLine, CardLine;
         static FontScale currentScale = (FontScale)(-1);
+        static float currentZoom;
 
-        public static void Init(FontScale scale = FontScale.Normal)
+        public static void Init(FontScale scale = FontScale.Normal, float zoom = 1f)
         {
-            if (Ui != null && scale == currentScale) return;
+            if (Ui != null && scale == currentScale && zoom == currentZoom) return;
             currentScale = scale;
+            currentZoom = zoom;
             float delta = scale == FontScale.Small ? -0.75f : scale == FontScale.Large ? 1.0f : 0f;
             string ui = Has("Segoe UI Variable Text") ? "Segoe UI Variable Text" : "Segoe UI";
             string semi = Has("Segoe UI Variable Text Semibold") ? "Segoe UI Variable Text Semibold" : null;
-            Ui = new Font(ui, 9.75f + delta);
-            UiSmall = new Font(ui, 8.25f + delta * 0.7f);
-            UiSemi = semi != null ? new Font(semi, 9.75f + delta) : new Font(ui, 9.75f + delta, FontStyle.Bold);
-            UiTab = semi != null ? new Font(semi, 8.75f + delta * 0.7f) : new Font(ui, 8.75f + delta * 0.7f);
-            Title = semi != null ? new Font(semi, 10.5f + delta * 0.5f) : new Font(ui, 10.5f + delta * 0.5f, FontStyle.Bold);
-            Mono = new Font(Has("Cascadia Mono") ? "Cascadia Mono" : "Consolas", 9f + delta);
+            Ui = new Font(ui, zoom * (9.75f + delta));
+            UiSmall = new Font(ui, zoom * (8.25f + delta * 0.7f));
+            UiSemi = semi != null ? new Font(semi, zoom * (9.75f + delta)) : new Font(ui, zoom * (9.75f + delta), FontStyle.Bold);
+            UiTab = semi != null ? new Font(semi, zoom * (8.75f + delta * 0.7f)) : new Font(ui, zoom * (8.75f + delta * 0.7f));
+            Title = semi != null ? new Font(semi, zoom * (10.5f + delta * 0.5f)) : new Font(ui, zoom * (10.5f + delta * 0.5f), FontStyle.Bold);
+            Mono = new Font(Has("Cascadia Mono") ? "Cascadia Mono" : "Consolas", zoom * (9f + delta));
             UiLine = TextRenderer.MeasureText("Ag", Ui, Size.Empty, TextFormatFlags.NoPadding).Height;
             MonoLine = TextRenderer.MeasureText("Ag", Mono, Size.Empty, TextFormatFlags.NoPadding).Height;
-            Card = new Font(ui, 10.25f + delta, FontStyle.Bold);
-            CardLink = new Font(ui, 10.25f + delta, FontStyle.Bold | FontStyle.Underline);
-            CodeLine = new Font(Mono.FontFamily, 9.25f + delta, FontStyle.Bold);
+            Card = new Font(ui, zoom * (10.25f + delta), FontStyle.Bold);
+            CardLink = new Font(ui, zoom * (10.25f + delta), FontStyle.Bold | FontStyle.Underline);
+            CodeLine = new Font(Mono.FontFamily, zoom * (9.25f + delta), FontStyle.Bold);
             CardLine = TextRenderer.MeasureText("Ag", Card, Size.Empty, TextFormatFlags.NoPadding).Height;
             string heavy = Has("Segoe UI Black") ? "Segoe UI Black" : ui;
-            Headline = new Font(heavy, 16f, FontStyle.Italic);
-            Logo = new Font(heavy, 19f, FontStyle.Italic);
-            Sticker = new Font(heavy, 9.5f, FontStyle.Italic);
-            TileMark = new Font(heavy, 12f, FontStyle.Italic);
-            Shape = new Font(ui, 8.25f, FontStyle.Bold);
-            Tiny = new Font(ui, 6.5f, FontStyle.Bold);
+            Headline = new Font(heavy, zoom * 16f, FontStyle.Italic);
+            Logo = new Font(heavy, zoom * 19f, FontStyle.Italic);
+            Sticker = new Font(heavy, zoom * 9.5f, FontStyle.Italic);
+            TileMark = new Font(heavy, zoom * 12f, FontStyle.Italic);
+            Shape = new Font(ui, zoom * 8.25f, FontStyle.Bold);
+            Tiny = new Font(ui, zoom * 6.5f, FontStyle.Bold);
             string ic = Has("Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets";
-            Icon = new Font(ic, 11f);
-            IconSmall = new Font(ic, 8.5f);
-            ShapeIcon = new Font(ic, 13f);
-            IconLarge = new Font(ic, 30f);
-            EmojiFont = new Font(Has("Segoe UI Emoji") ? "Segoe UI Emoji" : ui, 16f + delta);
-            SymbolFont = new Font(Has("Segoe UI Symbol") ? "Segoe UI Symbol" : ui, 13.5f + delta);
+            Icon = new Font(ic, zoom * 11f);
+            IconSmall = new Font(ic, zoom * 8.5f);
+            ShapeIcon = new Font(ic, zoom * 13f);
+            IconLarge = new Font(ic, zoom * 30f);
+            EmojiFont = new Font(Has("Segoe UI Emoji") ? "Segoe UI Emoji" : ui, zoom * (16f + delta));
+            SymbolLarge = new Font(Has("Segoe UI Symbol") ? "Segoe UI Symbol" : ui, zoom * (18f + delta));
+            SymbolFont = new Font(Has("Segoe UI Symbol") ? "Segoe UI Symbol" : ui, zoom * (13.5f + delta));
         }
 
         static bool Has(string name)

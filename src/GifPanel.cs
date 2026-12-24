@@ -557,9 +557,9 @@ namespace SmartClipboard
             padX = S(14);
             int availW = Math.Max(S(120), Width - padX * 2 - barW);
             gap = S(8);
-            cols = availW >= S(460) ? 3 : 2;
+            cols = Math.Max(availW >= S(460) ? 3 : 2, availW / S(250));
             cellW = (availW - gap * (cols - 1)) / cols;
-            cellH = S(100);
+            cellH = Math.Max(S(100), (int)(cellW * 0.62f));
 
             int rows = cols > 0 ? (entries.Count + cols - 1) / cols : 0;
             int contentH = S(8) + rows * (cellH + gap);
