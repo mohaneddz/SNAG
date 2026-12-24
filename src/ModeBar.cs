@@ -25,7 +25,7 @@ namespace SmartClipboard
         readonly Tab[] tabs =
         {
             new Tab { Label = "Clips", Icon = Glyphs.Paste, Shape = PuffyShape.Pebble, StretchX = 1.16f, StretchY = 0.90f },
-            new Tab { Label = "Emoji", Icon = Glyphs.Emoji, Shape = PuffyShape.Star, StretchX = 1.05f, StretchY = 1.05f, LabelDrop = 0.04f },
+            new Tab { Label = "Emoji", Icon = Glyphs.Emoji, Shape = PuffyShape.Star, StretchX = 1.04f, StretchY = 1.00f, LabelDrop = 0.04f },
             new Tab { Label = "Kaomoji", Icon = "(\u30C4)", IconIsText = true, Shape = PuffyShape.Flower, StretchX = 1.04f, StretchY = 1.02f },
             new Tab { Label = "Symbols", Icon = "\u03A9", IconIsText = true, Shape = PuffyShape.Squircle, StretchX = 1.02f, StretchY = 0.98f },
             new Tab { Label = "GIFs", Icon = Glyphs.Play, Shape = PuffyShape.Triangle, StretchX = 0.98f, StretchY = 0.96f },
@@ -35,6 +35,8 @@ namespace SmartClipboard
         public AppMode Selected = AppMode.Clipboard;
         public event Action Changed;
         readonly Confetti confetti = new Confetti();
+        readonly PuffySurface sparks = new PuffySurface(), markerSurface = new PuffySurface();
+        readonly Spring marker = new Spring(0, 230f, 21f); // tab index the bar sits under
         int hover = -1, pressed = -1;
 
         public ModeBar()
@@ -48,6 +50,7 @@ namespace SmartClipboard
         {
             if (Selected == mode) return;
             Selected = mode;
+            marker.Target = (int)mode;
             Tab t = tabs[(int)mode];
             t.Hop.Velocity = -9f;
             t.Spin.Velocity = mode == AppMode.Clipboard || mode == AppMode.Symbols ? 5f : 12f;
@@ -74,7 +77,7 @@ namespace SmartClipboard
 
         float ScaleOf(int i)
         {
-            return (i == (int)Selected ? 1.07f : 0.97f) + (i == hover ? 0.07f : 0) - (i == pressed ? 0.20f : 0);
+            return (i == (int)Selected ? 1.09f : 0.95f) + (i == hover ? 0.07f : 0) - (i == pressed ? 0.20f : 0);
         }
 
         void Retarget()
@@ -93,7 +96,7 @@ namespace SmartClipboard
         float SlotWidth { get { return Math.Min(S(104), (Width - S(32)) / (float)tabs.Length); } }
         float SlotLeft { get { return (Width - SlotWidth * tabs.Length) / 2f + S(4); } }
         float Radius { get { return Math.Min(SlotWidth * 0.475f, Height * 0.385f); } }
-        PointF Center(int i) { return new PointF(SlotLeft + SlotWidth * (i + 0.5f), Height / 2f); }
+        PointF Center(int i) { return new PointF(SlotLeft + SlotWidth * (i + 0.5f), Height / 2f - S(4)); }
 
         int HitTest(Point p)
         {
@@ -105,7 +108,7 @@ namespace SmartClipboard
 
         public bool Step(float dt)
         {
-            bool moving = confetti.Step(dt), ambient = Motion.AmbientFrame;
+            bool moving = confetti.Step(dt) | marker.Step(dt), ambient = Motion.AmbientFrame;
             Point p = PointToClient(Cursor.Position);
             bool near = Motion.Enabled && p.Y > -S(60) && p.Y < Height + S(60) && p.X > -S(40) && p.X < Width + S(40);
             for (int i = 0; i < tabs.Length; i++)
@@ -129,6 +132,9 @@ namespace SmartClipboard
         {
             hover = pressed = -1;
             confetti.Clear();
+            sparks.Release();
+            markerSurface.Release();
+            marker.Snap((int)Selected);
             for (int i = 0; i < tabs.Length; i++)
             {
                 Tab t = tabs[i];
@@ -190,11 +196,14 @@ namespace SmartClipboard
             {
                 case AppMode.Clipboard: return Theme.Blend(t.Deep, t.Bright, 0.22f);
                 case AppMode.Emoji: return Theme.Blend(t.Bright, Color.White, 0.72f);
-                case AppMode.Symbols: return Theme.Blend(t.Hot, t.Deep, 0.18f);
+                case AppMode.Symbols: return Theme.Blend(t.Hot, t.Deep, 0.42f);
                 case AppMode.Kaomoji: return Theme.Blend(t.Deep, t.Ink, 0.24f);
                 default: return Theme.Blend(t.Deep, t.Ink, 0.10f);
             }
         }
+
+        /// <summary>Color of the pieces that mark the current tab: its own, lifted enough to stand out from the background.</summary>
+        Color Accent(Theme t) { return Theme.Blend(TintOf((int)Selected, t), t.Bright, 0.45f); }
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -203,6 +212,7 @@ namespace SmartClipboard
             g.Clear(t.Bg);
             float radius = Radius, lettering = Math.Max(1f, radius / S(29)); // tall bars get bigger labels too
             int side = (int)Math.Ceiling(radius * 1.2f + S(9)) * 2;
+            PaintMarker(g, Accent(t));
             for (int i = 0; i < tabs.Length; i++)
             {
                 Tab tab = tabs[i];
@@ -221,10 +231,10 @@ namespace SmartClipboard
                         Radius = radius * scale, StretchX = tab.StretchX, StretchY = tab.StretchY,
                         Spin = tab.Spin.Value * 0.22f + sway * 0.5f,
                         TiltX = tab.LeanX.Value + sway, TiltY = tab.LeanY.Value + sway * 1.6f,
-                        Puff = 0.55f, Gloss = 0.40f, Glow = 0.75f * tab.Lit.Value, Tint = tint, GlowTint = Theme.Blend(t.Bright, tint, 0.25f)
+                        Puff = 0.55f, Gloss = 0.22f, Tint = tint, GlowTint = Theme.Blend(t.Bright, tint, 0.25f)
                     });
                 }
-                if (selected) PaintSparks(g, t, c.X, y, radius * scale, tab);
+                if (selected) PaintSparks(g, Accent(t), c.X, y, radius * scale, tab);
                 tab.Surface.DrawCentered(g, c.X, y);
 
                 Color ink = Theme.Luma(tint) > 0.62 ? t.Ink : Color.White;
@@ -239,20 +249,37 @@ namespace SmartClipboard
             confetti.Paint(g, t);
         }
 
-        /// <summary>Three little strokes off the top left corner of the current tab.</summary>
-        static void PaintSparks(Graphics g, Theme t, float x, float y, float radius, Tab tab)
+        /// <summary>Three puffy dashes bursting off the top left corner of the current tab, in its own color.</summary>
+        void PaintSparks(Graphics g, Color tint, float x, float y, float radius, Tab tab)
         {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
+            int side = (int)Math.Ceiling(radius * 1.2f + S(20));
+            float start = radius * (tab.StretchX > 1.1f ? 1.20f : 1.13f) + S(2), lit = Math.Max(0, Math.Min(1, tab.Lit.Value));
+            var bars = new float[15];
             for (int k = 0; k < 3; k++)
             {
-                double a = Math.PI * (1.10 + k * 0.105);
+                double a = Math.PI * (1.035 + k * 0.095);
                 float pulse = 1f + 0.35f * Motion.Energy * (float)Math.Sin(Motion.Time * 6f + k * 1.3f);
-                float from = radius * (tab.StretchX > 1.1f ? 1.17f : 1.10f), to = from + S(k == 1 ? 9 : 6) * pulse * Math.Max(0, tab.Lit.Value);
-                float cos = (float)Math.Cos(a), sin = (float)Math.Sin(a);
-                using (var pen = new Pen(Theme.Blend(t.Bright, Color.White, 0.45f), S(3)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                    g.DrawLine(pen, x + cos * from, y + sin * from, x + cos * to, y + sin * to);
+                float end = start + S(k == 1 ? 8 : 5) * pulse * lit, cos = (float)Math.Cos(a), sin = (float)Math.Sin(a);
+                bars[k * 5] = side + cos * start; bars[k * 5 + 1] = side + sin * start;
+                bars[k * 5 + 2] = side + cos * end; bars[k * 5 + 3] = side + sin * end;
+                bars[k * 5 + 4] = S(5) * 0.5f * lit;
             }
-            g.SmoothingMode = SmoothingMode.None;
+            sparks.RenderBars(side, side, bars, SolidPose(tint));
+            sparks.Draw(g, x - side, y - side);
+        }
+
+        /// <summary>The bar under the current tab. It slides to the next one and stretches with its speed.</summary>
+        void PaintMarker(Graphics g, Color tint)
+        {
+            float half = S(11) + Math.Min(S(16), Math.Abs(marker.Velocity) * S(2)), thick = S(7) * 0.5f;
+            int w = S(66), h = S(12);
+            markerSurface.RenderBars(w, h, new[] { w / 2f - half, h / 2f, w / 2f + half, h / 2f, thick }, SolidPose(tint));
+            markerSurface.DrawCentered(g, SlotLeft + SlotWidth * (marker.Value + 0.5f), Height - S(6));
+        }
+
+        static PuffyPose SolidPose(Color tint)
+        {
+            return new PuffyPose { Puff = 0.9f, Gloss = 0.55f, Tint = tint, GlowTint = Theme.Blend(tint, Color.White, 0.4f) };
         }
     }
 }
