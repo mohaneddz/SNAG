@@ -128,6 +128,12 @@ namespace SmartClipboard
             finally { CloseHandle(h); }
         }
 
+        [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+        [DllImport("kernel32.dll")] static extern bool SetProcessWorkingSetSize(IntPtr process, IntPtr min, IntPtr max);
+
+        /// <summary>Gives memory the process is not using back to Windows.</summary>
+        public static void TrimWorkingSet() { SetProcessWorkingSetSize(GetCurrentProcess(), (IntPtr)(-1), (IntPtr)(-1)); }
+
         public static bool ModifiersDown()
         {
             int[] keys = { 0x10, 0x11, 0x12, 0x5B, 0x5C }; // Shift, Ctrl, Alt, LWin, RWin

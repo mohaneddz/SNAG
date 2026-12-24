@@ -6,6 +6,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
+using System.Runtime;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
@@ -46,6 +47,7 @@ namespace SmartClipboard
         readonly Timer captureTimer = new Timer { Interval = 60 };
         readonly Timer pasteTimer = new Timer();
         readonly Timer clockTimer = new Timer { Interval = 30000 };
+        readonly Timer trimTimer = new Timer { Interval = 1500 };
         readonly Queue<DataObject> pasteQueue = new Queue<DataObject>();
         readonly Icon appIcon;
         bool iconHover;
@@ -58,6 +60,7 @@ namespace SmartClipboard
         SettingsForm settingsForm;
         bool keyboardMode, exiting, startHidden, openSettingsOnStart, enlarged;
         Rectangle restoreBounds;
+        Point lastPointer;
         int pasteWaitStart;
         const int HotkeyId = 1;
 
@@ -177,6 +180,7 @@ namespace SmartClipboard
             pasteTimer.Tick += PasteTick;
             clockTimer.Tick += (s, e) => list.Invalidate();
             clockTimer.Start();
+            trimTimer.Tick += (s, e) => TrimMemory();
 
             winEventProc = OnForegroundChanged;
             SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
@@ -313,7 +317,13 @@ namespace SmartClipboard
         public bool PreFilterMessage(ref Message m)
         {
             const int MouseMove = 0x0200, NonClientMouseMove = 0x00A0, MouseWheel = 0x020A;
-            if (m.Msg == MouseMove || m.Msg == NonClientMouseMove || m.Msg == MouseWheel || m.Msg == Native.WM_KEYDOWN) Motion.Nudge();
+            bool acted = m.Msg == MouseWheel || m.Msg == Native.WM_KEYDOWN;
+            if ((m.Msg == MouseMove || m.Msg == NonClientMouseMove) && Cursor.Position != lastPointer)
+            {
+                lastPointer = Cursor.Position; // Windows also sends moves for a pointer that is standing still
+                acted = true;
+            }
+            if (acted) Motion.Nudge();
             return false;
         }
 
@@ -323,6 +333,7 @@ namespace SmartClipboard
             base.OnVisibleChanged(e);
             if (Visible)
             {
+                trimTimer.Stop();
                 Motion.Resume();
                 PlayEntrance();
                 return;
@@ -337,7 +348,19 @@ namespace SmartClipboard
                 it.ThumbRequested = false;
             }
             BufferedGraphicsManager.Current.Invalidate();
+            trimTimer.Start();
+        }
+
+        /// <summary>Runs once the window has stayed hidden for a moment, so quick toggling stays instant.</summary>
+        void TrimMemory()
+        {
+            trimTimer.Stop();
+            if (Visible) return;
+            GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
             GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            Native.TrimWorkingSet();
         }
 
         void PlayEntrance()
