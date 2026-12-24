@@ -29,6 +29,8 @@ namespace SmartClipboard
         readonly PuffySurface corner = new PuffySurface(), dome = new PuffySurface(), jack = new PuffySurface();
         readonly Spring jackScale = new Spring(1f, 280f, 11f), jackSpin = new Spring(0, 40f, 7f), leanX = new Spring(0, 120f, 12f), leanY = new Spring(0, 120f, 12f);
         readonly Confetti confetti = new Confetti();
+        Bitmap logo;          // tinting the logo masks is slow, so the finished logo is kept while the window is visible
+        bool logoPaused, logoLit;
         bool stale = true, jackHovered;
 
         public HeaderScene(Form owner)
@@ -67,7 +69,14 @@ namespace SmartClipboard
             jackSpin.Value = jackSpin.Target - 4f;
         }
 
-        public void ApplyTheme() { stale = true; }
+        public void ApplyTheme() { stale = true; DropLogo(); }
+
+        void DropLogo()
+        {
+            if (logo == null) return;
+            logo.Dispose();
+            logo = null;
+        }
 
         public bool Step(float dt)
         {
@@ -102,6 +111,7 @@ namespace SmartClipboard
         public void ReleaseGraphics()
         {
             corner.Release(); dome.Release(); jack.Release();
+            DropLogo();
             confetti.Clear();
             jackScale.Snap(1); jackSpin.Snap(0); leanX.Snap(0); leanY.Snap(0);
             foreach (Sticker s in stickers) { s.Wobble.Snap(0); s.Lift.Snap(0); }
@@ -138,7 +148,18 @@ namespace SmartClipboard
             corner.Draw(g, 0, 0);
             float w = owner.ClientSize.Width;
             dome.Draw(g, Math.Min(w * 0.42f, StickersLeft - F(24)), Height - S(46));
-            PaintLogo(g, t, paused, logoHovered);
+            if (logo == null || logoPaused != paused || logoLit != logoHovered)
+            {
+                DropLogo();
+                logoPaused = paused; logoLit = logoHovered;
+                logo = new Bitmap(LogoRect.Width, LogoRect.Bottom, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                using (Graphics lg = Graphics.FromImage(logo))
+                {
+                    lg.TranslateTransform(-LogoRect.X, 0);
+                    PaintLogo(lg, t, paused, logoHovered);
+                }
+            }
+            g.DrawImage(logo, LogoRect.X, 0, logo.Width, logo.Height);
 
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Color[] fills = { t.Cream, Theme.Blend(t.Bright, Color.White, 0.12f), Theme.Blend(t.Hot, Color.White, t.Dark ? 0.08f : 0.35f) };
