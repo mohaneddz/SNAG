@@ -13,6 +13,10 @@ namespace SmartClipboard
     {
         public bool Dark;
         public Color Bg, HeaderBg, Surface, SurfaceHover, SurfaceSel, Border, Text, SubText, Accent, AccentText, Input, Danger, Success, Track;
+        /// <summary>Playful set derived from the accent: a pink neighbor, a deep shade, paper white and the dark ink used on bright fills.</summary>
+        public Color Hot, Deep, Cream, Ink;
+        /// <summary>The accent, lightened when needed so Ink stays readable on it.</summary>
+        public Color Bright;
         public int CardRadius, SmallRadius;
         public bool ShowCardBorders, ShowTypeStripe, ShowBadges, ShowMetadata;
 
@@ -27,7 +31,7 @@ namespace SmartClipboard
         {
             // { dark-mode color, light-mode color }
             { "Blue",   new[] { 0x60CDFF, 0x005FB8 } },
-            { "Purple", new[] { 0xC5A3FF, 0x7A4FD6 } },
+            { "Purple", new[] { 0xC27BFF, 0x7A3FE0 } },
             { "Green",  new[] { 0x6CCB5F, 0x0F7B0F } },
             { "Orange", new[] { 0xFFB35C, 0xC75100 } },
             { "Pink",   new[] { 0xFF8AC8, 0xBF0077 } },
@@ -47,12 +51,17 @@ namespace SmartClipboard
                 ShowTypeStripe = s.ShowTypeStripe,
                 ShowBadges = s.ShowBadges,
                 ShowMetadata = s.ShowMetadata,
-                CardRadius = s.CornerStyle == CornerStyle.Sharp ? S(3) : s.CornerStyle == CornerStyle.Pill ? S(15) : S(10),
-                SmallRadius = s.CornerStyle == CornerStyle.Sharp ? S(2) : s.CornerStyle == CornerStyle.Pill ? S(11) : S(7)
+                CardRadius = s.CornerStyle == CornerStyle.Sharp ? S(3) : s.CornerStyle == CornerStyle.Pill ? S(22) : S(15),
+                SmallRadius = s.CornerStyle == CornerStyle.Sharp ? S(2) : s.CornerStyle == CornerStyle.Pill ? S(13) : S(9)
             };
 
             switch (mode)
             {
+                case ThemeMode.Pop:
+                    t.Bg = C(0x0C0519); t.HeaderBg = C(0x0C0519); t.Surface = C(0x241640); t.Border = C(0x4B3172);
+                    t.Text = C(0xFBF7FF); t.SubText = C(0xBFAEDD); t.Input = C(0x1A0E30); t.Danger = C(0xFF6B8B);
+                    t.Track = C(0x4B3172);
+                    break;
                 case ThemeMode.Midnight:
                     t.Bg = C(0x08090C); t.HeaderBg = C(0x08090C); t.Surface = C(0x12141B); t.Border = C(0x1F2330);
                     t.Text = C(0xF0F4FC); t.SubText = C(0x8D97AC); t.Input = C(0x12141B); t.Danger = C(0xFF6B6B);
@@ -96,6 +105,13 @@ namespace SmartClipboard
 
             t.AccentText = Luma(t.Accent) > 0.55 ? Color.Black : Color.White;
             t.Success = t.Accent;
+            float hue = t.Accent.GetHue();
+            bool gray = t.Accent.GetSaturation() < 0.12f;
+            t.Hot = FromHsl(hue + 42, gray ? 0.05f : 0.82f, dark ? 0.66f : 0.52f);
+            t.Deep = FromHsl(hue - 6, gray ? 0.05f : 0.74f, 0.50f);
+            t.Cream = C(0xFFF6EA);
+            t.Bright = Luma(t.Accent) > 0.5 ? t.Accent : FromHsl(hue, gray ? 0.05f : 0.62f, 0.66f);
+            t.Ink = FromHsl(hue, gray ? 0.05f : 0.55f, 0.09f);
             t.SurfaceHover = Blend(t.Surface, t.Text, 0.055f);
             t.SurfaceSel = Blend(t.Surface, t.Accent, dark ? 0.20f : 0.15f);
             return t;
@@ -153,6 +169,19 @@ namespace SmartClipboard
                 (int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
         }
 
+        public static Color FromHsl(float hue, float saturation, float lightness)
+        {
+            hue = ((hue % 360) + 360) % 360;
+            float chroma = (1 - Math.Abs(2 * lightness - 1)) * saturation, floor = lightness - chroma / 2;
+            Func<float, int> channel = offset =>
+            {
+                float k = (hue / 60 + offset) % 6;
+                float level = Math.Max(0, Math.Min(1, Math.Abs(k - 3) - 1));
+                return (int)Math.Round((floor + chroma * level) * 255);
+            };
+            return Color.FromArgb(channel(0), channel(4), channel(2));
+        }
+
         public static double Luma(Color c) { return (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) / 255.0; }
 
         public static int ColorRef(Color c) { return c.R | (c.G << 8) | (c.B << 16); }
@@ -198,7 +227,26 @@ namespace SmartClipboard
             Pause = "\uE769", Play = "\uE768", Paste = "\uE77F", Check = "\uE73E", Clear = "\uE711", OnTop = "\uE8A7",
             Copy = "\uE8C8", Edit = "\uE70F", Tag = "\uE8EC", Add = "\uE710", Sort = "\uE8CB", FolderOpen = "\uE838",
             Palette = "\uE790", Info = "\uE946", History = "\uE81C", Shield = "\uEA18",
-            Filter = "\uE71C", ChevronDown = "\uE70D", Emoji = "\uE76E", Star = "\uE734", Globe = "\uE774";
+            Filter = "\uE71C", ChevronDown = "\uE70D", Emoji = "\uE76E", Star = "\uE734", Globe = "\uE774",
+            StarFilled = "\uE735", More = "\uE712", Open = "\uE8A7", Send = "\uE724", Terminal = "\uE756", App = "\uECAA",
+            Maximize = "\uE922", Restore = "\uE923", Enter = "\uE751";
+
+        /// <summary>Single-color stand-in for the app an item was copied from.</summary>
+        public static string ForSource(string app)
+        {
+            if (HasAny(app, "telegram", "whatsapp", "discord", "slack", "signal", "messenger", "teams")) return Send;
+            if (HasAny(app, "terminal", "powershell", "command", "cmd", "console")) return Terminal;
+            if (HasAny(app, "chrome", "edge", "firefox", "zen", "brave", "opera", "vivaldi", "arc", "browser")) return Globe;
+            if (HasAny(app, "explorer", "files", "directory")) return Folder;
+            if (HasAny(app, "code", "cursor", "studio", "antigravity", "notepad", "sublime", "rider")) return Code;
+            return App;
+        }
+
+        static bool HasAny(string text, params string[] words)
+        {
+            foreach (string w in words) if (text.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return false;
+        }
 
         public static string For(ClipItem it)
         {
@@ -230,9 +278,9 @@ namespace SmartClipboard
 
     internal static class Fonts
     {
-        public static Font Ui, UiSmall, UiTab, UiSemi, Title, Mono, Icon, IconSmall, IconLarge, EmojiFont, SymbolFont;
+        public static Font Ui, UiSmall, UiTab, UiSemi, Title, Mono, Card, CardLink, CodeLine, Shape, ShapeIcon, Headline, Logo, Sticker, TileMark, Tiny, Icon, IconSmall, IconLarge, EmojiFont, SymbolFont;
         /// <summary>Rendered line heights. Font.Height ignores the display scale, so these are measured.</summary>
-        public static int UiLine, MonoLine;
+        public static int UiLine, MonoLine, CardLine;
         static FontScale currentScale = (FontScale)(-1);
 
         public static void Init(FontScale scale = FontScale.Normal)
@@ -250,9 +298,21 @@ namespace SmartClipboard
             Mono = new Font(Has("Cascadia Mono") ? "Cascadia Mono" : "Consolas", 9f + delta);
             UiLine = TextRenderer.MeasureText("Ag", Ui, Size.Empty, TextFormatFlags.NoPadding).Height;
             MonoLine = TextRenderer.MeasureText("Ag", Mono, Size.Empty, TextFormatFlags.NoPadding).Height;
+            Card = new Font(ui, 10.25f + delta, FontStyle.Bold);
+            CardLink = new Font(ui, 10.25f + delta, FontStyle.Bold | FontStyle.Underline);
+            CodeLine = new Font(Mono.FontFamily, 9.25f + delta, FontStyle.Bold);
+            CardLine = TextRenderer.MeasureText("Ag", Card, Size.Empty, TextFormatFlags.NoPadding).Height;
+            string heavy = Has("Segoe UI Black") ? "Segoe UI Black" : ui;
+            Headline = new Font(heavy, 16f, FontStyle.Italic);
+            Logo = new Font(heavy, 19f, FontStyle.Italic);
+            Sticker = new Font(heavy, 9.5f, FontStyle.Italic);
+            TileMark = new Font(heavy, 12f, FontStyle.Italic);
+            Shape = new Font(ui, 8.25f, FontStyle.Bold);
+            Tiny = new Font(ui, 6.5f, FontStyle.Bold);
             string ic = Has("Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets";
             Icon = new Font(ic, 11f);
             IconSmall = new Font(ic, 8.5f);
+            ShapeIcon = new Font(ic, 13f);
             IconLarge = new Font(ic, 30f);
             EmojiFont = new Font(Has("Segoe UI Emoji") ? "Segoe UI Emoji" : ui, 16f + delta);
             SymbolFont = new Font(Has("Segoe UI Symbol") ? "Segoe UI Symbol" : ui, 13.5f + delta);
@@ -299,6 +359,59 @@ namespace SmartClipboard
             var rf = new RectangleF(r.X + inset, r.Y + inset, r.Width - width, r.Height - width);
             using (var p = Round(rf, rad)) using (var pen = new Pen(c, width)) g.DrawPath(pen, p);
             g.SmoothingMode = old;
+        }
+
+        /// <summary>Rounded card whose corners sit slightly off square; nudge holds the vertical offset of each corner, clockwise from top left.</summary>
+        public static GraphicsPath Wonky(RectangleF r, float rad, float[] nudge)
+        {
+            var corners = new[]
+            {
+                new PointF(r.Left, r.Top + nudge[0]), new PointF(r.Right, r.Top + nudge[1]),
+                new PointF(r.Right, r.Bottom + nudge[2]), new PointF(r.Left, r.Bottom + nudge[3])
+            };
+            rad = Math.Min(rad, Math.Min(r.Width, r.Height) / 2f);
+            var p = new GraphicsPath();
+            for (int i = 0; i < 4; i++)
+            {
+                PointF c = corners[i], from = Towards(c, corners[(i + 3) % 4], rad), to = Towards(c, corners[(i + 1) % 4], rad);
+                p.AddBezier(from, Towards(from, c, rad * 0.56f), Towards(to, c, rad * 0.56f), to);
+            }
+            p.CloseFigure();
+            return p;
+        }
+
+        static PointF Towards(PointF from, PointF to, float distance)
+        {
+            float dx = to.X - from.X, dy = to.Y - from.Y, len = (float)Math.Sqrt(dx * dx + dy * dy);
+            return len < 0.001f ? from : new PointF(from.X + dx / len * distance, from.Y + dy / len * distance);
+        }
+
+        /// <summary>Soft halo built from stacked translucent strokes.</summary>
+        public static void Halo(Graphics g, GraphicsPath path, Color c, float reach, float strength)
+        {
+            const int Rings = 5;
+            for (int i = Rings; i > 0; i--)
+                using (var pen = new Pen(Color.FromArgb((int)(strength * 34), c), reach * 2 * i / Rings) { LineJoin = LineJoin.Round })
+                    g.DrawPath(pen, path);
+        }
+
+        static readonly StringFormat centered = new StringFormat(StringFormat.GenericTypographic)
+        {
+            Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.NoClip
+        };
+
+        /// <summary>GDI+ text centered on a point. Unlike TextRenderer it follows rotation and scale.</summary>
+        public static void FreeText(Graphics g, string text, Font f, Color c, float x, float y)
+        {
+            var old = g.TextRenderingHint;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+            using (var b = new SolidBrush(c)) g.DrawString(text, f, b, x, y, centered);
+            g.TextRenderingHint = old;
+        }
+
+        public static SizeF FreeSize(Graphics g, string text, Font f)
+        {
+            return g.MeasureString(text, f, PointF.Empty, StringFormat.GenericTypographic);
         }
 
         public static void Glyph(Graphics g, string glyph, Font f, Color c, Rectangle r)

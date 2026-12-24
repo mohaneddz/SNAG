@@ -10,7 +10,7 @@ using Microsoft.Win32;
 
 namespace SmartClipboard
 {
-    internal enum ThemeMode { System, Dark, Light, Midnight, Nord, Dracula, WarmLight }
+    internal enum ThemeMode { System, Dark, Light, Midnight, Nord, Dracula, WarmLight, Pop }
     internal enum CardDensity { Compact, Comfortable, Expanded }
     internal enum CornerStyle { Sharp, Rounded, Pill }
     internal enum FontScale { Small, Normal, Large }
@@ -22,8 +22,8 @@ namespace SmartClipboard
     internal class AppSettings
     {
         // Appearance
-        public ThemeMode Theme = ThemeMode.System;
-        public string Accent = "System";
+        public ThemeMode Theme = ThemeMode.Pop;
+        public string Accent = "Purple";
         public string CustomAccentHex = "#0078D4";
         public bool TopMost = true;
         public int Opacity = 100;
@@ -34,6 +34,7 @@ namespace SmartClipboard
         public bool ShowCardBorders = false;
         public bool ShowBadges = false;
         public bool ShowMetadata = true;
+        public bool Animations = true;
 
         // Global shortcut that opens the window
         public bool ReplaceWinV = false;
@@ -74,13 +75,13 @@ namespace SmartClipboard
         public int LookVersion = CurrentLook;
         public Rectangle Bounds = Rectangle.Empty;
 
-        const int CurrentLook = 2;
+        const int CurrentLook = 3;
 
         public static readonly string[] SeparatorNames = { "NewLine", "BlankLine", "Space", "Comma", "Tab", "None", "Custom" };
         public static readonly string[] SeparatorLabels = { "New line", "Blank line", "Space", "Comma", "Tab", "Nothing", "Custom…" };
 
-        public static readonly string[] ThemeNames = { "System", "Dark", "Light", "Midnight", "Nord", "Dracula", "WarmLight" };
-        public static readonly string[] ThemeLabels = { "Match Windows", "Dark", "Light", "Midnight (OLED)", "Nord", "Dracula", "Warm Paper" };
+        public static readonly string[] ThemeNames = { "Pop", "System", "Dark", "Light", "Midnight", "Nord", "Dracula", "WarmLight" };
+        public static readonly string[] ThemeLabels = { "SNAG Pop", "Match Windows", "Dark", "Light", "Midnight (OLED)", "Nord", "Dracula", "Warm Paper" };
 
         static string FilePath { get { return Path.Combine(Program.DataDir, "settings.ini"); } }
 
@@ -167,8 +168,10 @@ namespace SmartClipboard
             catch { }
             if (s.LookVersion < CurrentLook)
             {
-                // Move existing installs to the flat look once; each detail can still be switched back on.
+                // Move existing installs to the current look once; the old theme and details can still be switched back on.
                 s.ShowTypeStripe = s.ShowCardBorders = s.ShowBadges = false;
+                s.Theme = ThemeMode.Pop;
+                s.Accent = "Purple";
                 s.LookVersion = CurrentLook;
             }
             return s;

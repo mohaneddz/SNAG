@@ -427,6 +427,7 @@ namespace SmartClipboard
             c3.AddToggle("Card borders", "Draw subtle outlines around items and tiles", s.ShowCardBorders, v => { s.ShowCardBorders = v; Changed(true); });
             c3.AddToggle("Type badges & usage counts", "Show content labels and paste counts on items", s.ShowBadges, v => { s.ShowBadges = v; Changed(true); });
             c3.AddToggle("Source app & timestamp", "Show where and when each item was copied", s.ShowMetadata, v => { s.ShowMetadata = v; Changed(true); });
+            c3.AddToggle("Animations", "3D shapes, bounces and confetti. They stop by themselves while SNAG is hidden", s.Animations, v => { s.Animations = v; Changed(false); });
             c3.AddToggle("Always on top", "Keep Smart Clipboard above other windows", s.TopMost, v => { s.TopMost = v; Changed(false); });
         }
 
@@ -642,8 +643,8 @@ namespace SmartClipboard
             var resetBtn = new ThemedButton("Reset appearance") { Margin = new Padding(0, 0, S(8), S(6)) };
             resetBtn.Click += (o, e) =>
             {
-                s.Theme = ThemeMode.System;
-                s.Accent = "System";
+                s.Theme = ThemeMode.Pop;
+                s.Accent = "Purple";
                 s.Opacity = 100;
                 s.Density = CardDensity.Comfortable;
                 s.CornerStyle = CornerStyle.Rounded;
