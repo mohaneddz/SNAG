@@ -30,9 +30,10 @@ namespace SmartClipboard
         const int Steps = 512;
         static readonly float[][] outlines = new float[7][];
 
-        int[] pixels;
-        float[] rho;      // 0 at the middle of the solid, 1 on its outline
-        GCHandle pin;
+        // Scratch space shared by every surface; painting is single threaded and only the finished bitmaps are kept.
+        static int[] pixels;
+        static float[] rho;      // 0 at the middle of the solid, 1 on its outline
+
         Bitmap bitmap;
         int width, height;
 
@@ -40,24 +41,32 @@ namespace SmartClipboard
 
         public void Release()
         {
+            pixels = null;
+            rho = null;
             if (bitmap == null) return;
             bitmap.Dispose();
             bitmap = null;
-            pin.Free();
-            pixels = null;
-            rho = null;
             width = height = 0;
         }
 
         void Ensure(int w, int h)
         {
+            if (pixels == null || pixels.Length < w * h)
+            {
+                pixels = new int[w * h];
+                rho = new float[w * h];
+            }
             if (bitmap != null && w == width && h == height) return;
-            Release();
+            if (bitmap != null) bitmap.Dispose();
             width = w; height = h;
-            pixels = new int[w * h];
-            rho = new float[w * h];
-            pin = GCHandle.Alloc(pixels, GCHandleType.Pinned);
-            bitmap = new Bitmap(w, h, w * 4, PixelFormat.Format32bppPArgb, pin.AddrOfPinnedObject());
+            bitmap = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
+        }
+
+        void Upload()
+        {
+            BitmapData data = bitmap.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
+            Marshal.Copy(pixels, 0, data.Scan0, width * height);
+            bitmap.UnlockBits(data);
         }
 
         public void Draw(Graphics g, float x, float y)
@@ -92,6 +101,7 @@ namespace SmartClipboard
                 }
             }
             Shade(pose);
+            Upload();
         }
 
         /// <summary>Merges circles (x, y, radius triples, in pixels) into one liquid blob.</summary>
@@ -111,6 +121,7 @@ namespace SmartClipboard
                     rho[i++] = 1f / (float)Math.Sqrt(sum);
                 }
             Shade(pose);
+            Upload();
         }
 
         void Shade(PuffyPose pose)
