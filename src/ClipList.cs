@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Runtime.CompilerServices;
 using System.Linq;
 using System.Windows.Forms;
 
@@ -62,6 +64,17 @@ namespace SmartClipboard
             public readonly Spring Slide = new Spring(0, 190f, 19f);    // the same, sideways
             public readonly Spring Squash = new Spring(0, 420f, 14f);
         }
+
+        /// <summary>A resting card drawn once. Scrolling and reordering only move these pictures about.</summary>
+        class CardImage
+        {
+            public Bitmap Bitmap;
+            public string Key;
+            public int Frame;
+        }
+
+        readonly Dictionary<ClipItem, CardImage> images = new Dictionary<ClipItem, CardImage>();
+        int paintFrame;
 
         readonly Dictionary<ClipItem, CardMotion> motions = new Dictionary<ClipItem, CardMotion>();
         readonly Confetti confetti = new Confetti();
@@ -368,7 +381,7 @@ namespace SmartClipboard
                 moving = true;
             }
             else lean.Target = 0;
-            moving |= lean.Step(dt);
+            bool leaning = lean.Step(dt);
 
             int lit = LitIndex;
             List<ClipItem> settled = null;
@@ -384,8 +397,9 @@ namespace SmartClipboard
                 if (!busy && m.Heat.Value == 0) (settled ?? (settled = new List<ClipItem>())).Add(pair.Key);
             }
             if (settled != null) foreach (ClipItem it in settled) motions.Remove(it);
+            if (leaning && !moving) InvalidateCard(LitIndex);
             if (moving || (Items.Count == 0 && Motion.AmbientFrame)) Invalidate();
-            return moving || cardsMoving;
+            return moving || cardsMoving || leaning;
         }
 
         /// <summary>Redraws one card and its glow. A full window of cards is too much to repaint for every hover.</summary>
@@ -405,6 +419,57 @@ namespace SmartClipboard
             lean.Snap(0);
             hover = -1;
             scroll = targetScroll;
+            DropImages(int.MaxValue);
+        }
+
+        /// <summary>Frees the pictures of cards last drawn before the given frame.</summary>
+        void DropImages(int before)
+        {
+            foreach (var pair in images.Where(p => p.Value.Frame < before).ToList())
+            {
+                pair.Value.Bitmap.Dispose();
+                images.Remove(pair.Key);
+            }
+        }
+
+        /// <summary>The card under the pointer, the lit one and any that is moving in itself are drawn live.</summary>
+        void DrawCard(Graphics g, Theme t, int i, Rectangle r, bool lit)
+        {
+            ClipItem it = Items[i];
+            CardMotion m;
+            if (lit || i == hover || (motions.TryGetValue(it, out m) && (m.Heat.Value > 0.005f || m.Squash.Value != 0 || m.Squash.Target != 0)))
+            {
+                PaintItem(g, t, i, r, lit);
+                return;
+            }
+
+            int pad = S(3);
+            string key = string.Concat(r.Width, "|", r.Height, "|", Selection.IndexOf(it), "|", it.Uses, "|", it.Pinned, it == copied, "|",
+                ShellInfo.TimeAgo(it.Time), "|", it.Label, "|", it.Source, "|", it.Meta, "|", it.Preview, "|",
+                RuntimeHelpers.GetHashCode(it.Thumb), "|", RuntimeHelpers.GetHashCode(t), "|", RuntimeHelpers.GetHashCode(Fonts.Card), "|", Density);
+            CardImage image;
+            if (!images.TryGetValue(it, out image)) images[it] = image = new CardImage();
+            image.Frame = paintFrame;
+            if (image.Key != key)
+            {
+                if (image.Bitmap != null) image.Bitmap.Dispose();
+                image.Bitmap = new Bitmap(r.Width + pad * 2, r.Height + pad * 2, PixelFormat.Format32bppRgb);
+                using (Graphics card = Graphics.FromImage(image.Bitmap))
+                {
+                    card.Clear(t.Bg);
+                    PaintItem(card, t, i, new Rectangle(pad, pad, r.Width, r.Height), false);
+                }
+                // Asking for the thumbnail happens while painting, so the key is still right.
+                image.Key = key;
+            }
+            // A straight copy: the picture is opaque and drawn at its own size, so there is nothing to blend or resample.
+            CompositingMode compositing = g.CompositingMode;
+            InterpolationMode interpolation = g.InterpolationMode;
+            g.CompositingMode = CompositingMode.SourceCopy;
+            g.InterpolationMode = InterpolationMode.NearestNeighbor;
+            g.DrawImage(image.Bitmap, r.X - pad, r.Y - pad, image.Bitmap.Width, image.Bitmap.Height);
+            g.CompositingMode = compositing;
+            g.InterpolationMode = interpolation;
         }
 
         /// <summary>The card that is lit up: under the pointer, else the keyboard cursor, else the newest.</summary>
@@ -796,6 +861,7 @@ namespace SmartClipboard
             g.Clear(t.Bg);
 
             if (Items.Count == 0) PaintEmpty(g, t);
+            paintFrame++;
             int lit = LitIndex;
             for (int pass = 0; pass < 2; pass++)   // the lit card goes last so its glow lies over its neighbors
                 for (int i = 0; i < Items.Count; i++)
@@ -812,7 +878,7 @@ namespace SmartClipboard
                     if (pass == 0 && headers[i] != null)
                         TextRenderer.DrawText(g, headers[i], Fonts.UiTab, new Rectangle(S(21), r.Y - HeaderHeight, Width - S(50), HeaderHeight), t.SubText, Gfx.Line);
                     if (!e.ClipRectangle.IntersectsWith(Rectangle.Inflate(r, S(12), S(12)))) continue;
-                    if ((i == lit) == (pass == 1)) PaintItem(g, t, i, r, i == lit);
+                    if ((i == lit) == (pass == 1)) DrawCard(g, t, i, r, i == lit);
                 }
 
             if (ScrollbarVisible)
@@ -828,6 +894,8 @@ namespace SmartClipboard
             }
             confetti.Paint(g, t);
             Toast.Paint(g, t, 0);
+            // Keep a screenful or two either side of what is showing, so scrolling back stays cheap.
+            if (images.Count > 90) DropImages(paintFrame);
         }
 
         void PaintEmpty(Graphics g, Theme t)
@@ -850,7 +918,7 @@ namespace SmartClipboard
         float[] Nudge(ClipItem it, float heat)
         {
             int seed = it.Id.GetHashCode();
-            float unit = Theme.Scale * 1.3f * (1 - heat), tilt = lean.Value * S(5);
+            float unit = Theme.Scale * 1.3f * (1 - heat), tilt = lean.Value * S(5) * heat;
             var n = new float[4];
             for (int i = 0; i < 4; i++) n[i] = (((seed >> (i * 5)) & 15) / 7.5f - 1f) * unit + (i == 1 || i == 2 ? tilt : -tilt) * 0.5f;
             return n;
