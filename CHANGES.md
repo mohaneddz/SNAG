@@ -1,3 +1,11 @@
+# SNAG 2.3.1
+
+- **Much smoother, above all when enlarged**: resting cards and folders are drawn once and reused, so scrolling a full screen of clips takes about half the time and an idle Folders page less than half.
+- **Steadier animation**: the clock now keeps about 60 ticks a second instead of about 45.
+- Cards no longer lean while scrolling, except the lit one.
+
+---
+
 # SNAG 2.3.0
 
 - **Folders inside folders**, with a Move folder to menu. A folder inside a secret one is secret too.

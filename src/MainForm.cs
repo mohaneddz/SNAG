@@ -337,6 +337,7 @@ namespace SmartClipboard
                     extrasReleased = false;
                     if (extrasPanel.Visible) extrasPanel.Restore(() => RefreshActiveView(true));
                 }
+                KeepPaintBuffer();
                 Motion.Resume();
                 PlayEntrance();
                 return;
@@ -353,6 +354,18 @@ namespace SmartClipboard
             }
             BufferedGraphicsManager.Current.Invalidate();
             TrimSoon();
+        }
+
+        /// <summary>
+        /// Double-buffered painting only reuses a buffer up to 225×96 by default; anything bigger gets a new bitmap,
+        /// window-sized, on every frame. One screen-sized buffer is kept instead and dropped when the window hides.
+        /// </summary>
+        static void KeepPaintBuffer()
+        {
+            Size largest = Size.Empty;
+            foreach (Screen screen in Screen.AllScreens)
+                largest = new Size(Math.Max(largest.Width, screen.Bounds.Width), Math.Max(largest.Height, screen.Bounds.Height));
+            BufferedGraphicsManager.Current.MaximumBuffer = new Size(largest.Width + 1, largest.Height + 1);
         }
 
         /// <summary>Called after hiding and after any work done while hidden, such as saving a new copy.</summary>
