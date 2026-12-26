@@ -334,6 +334,9 @@ namespace SmartClipboard
             ApplyTheme();
         }
 
+        /// <summary>Shows the new Win+V state after Explorer has restarted.</summary>
+        public void RefreshSystemPage() { if (currentTab == 3) SelectTab(3); }
+
         void BuildTab(int tab)
         {
             pageStack.SuspendLayout();
@@ -509,14 +512,18 @@ namespace SmartClipboard
                 var revertBtn = new ThemedButton("Revert to Windows Win+V", ButtonKind.Danger);
                 revertBtn.Click += (o, e) =>
                 {
+                    WindowsWinV.RestartPending = WindowsWinV.Owned;
+                    WindowsWinV.SetDisabled(false);
                     s.ReplaceWinV = false;
                     AppSettings.WindowsClipboardHistoryEnabled = true;
                     Changed(false);
                     SelectTab(3);
                 };
                 cWinV.AddControl(
-                    "SNAG is replacing Windows Win+V",
-                    "Win+V opens SNAG directly. Click Revert to restore Windows' built-in clipboard instantly.",
+                    WindowsWinV.RestartPending ? "SNAG is replacing Windows Win+V" : "Windows Win+V is completely off",
+                    WindowsWinV.RestartPending
+                        ? "Windows can still answer Win+V while an administrator window is focused, until Explorer restarts."
+                        : "Win+V only ever opens SNAG, and stays off for Windows even while SNAG is closed. Revert brings it back.",
                     revertBtn);
             }
             else
@@ -532,8 +539,17 @@ namespace SmartClipboard
                 };
                 cWinV.AddControl(
                     "Use SNAG as your official Win+V",
-                    "Intercepts Win+V globally, pauses Windows' built-in clipboard history, and enables Start with Windows.",
+                    "Turns the Windows clipboard panel off completely, gives Win+V to SNAG, and enables Start with Windows.",
                     replaceBtn);
+            }
+            if (WindowsWinV.RestartPending)
+            {
+                var restartBtn = new ThemedButton("Restart Explorer", ButtonKind.Primary);
+                restartBtn.Click += (o, e) => { restartBtn.Enabled = false; WindowsWinV.RestartExplorer(); };
+                cWinV.AddControl(
+                    s.ReplaceWinV ? "Finish turning Windows Win+V off" : "Finish bringing Windows Win+V back",
+                    "The taskbar blinks and open folder windows close. Signing out and back in does the same.",
+                    restartBtn);
             }
 
             GroupHeader("Fallback Shortcut");

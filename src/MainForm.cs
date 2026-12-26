@@ -291,6 +291,7 @@ namespace SmartClipboard
             }
             if (m.Msg == Program.ShowMessage) { ShowWindow(true); return; }
             if (m.Msg == Program.WinVMessage) { OnHotkey(); return; }
+            if (m.Msg == Program.TaskbarCreatedMessage) OnExplorerRestarted();
             base.WndProc(ref m);
         }
 
@@ -668,8 +669,15 @@ namespace SmartClipboard
         bool RegisterHotkey()
         {
             Native.UnregisterHotKey(Handle, HotkeyId);
+            WindowsWinV.Owned = false;
             if (settings.ReplaceWinV)
-                return winVHook.Install(Handle, Program.WinVMessage);
+            {
+                WindowsWinV.SetDisabled(true);
+                if (AppSettings.WindowsClipboardHistoryEnabled) AppSettings.WindowsClipboardHistoryEnabled = false;
+                WindowsWinV.Owned = Native.RegisterHotKey(Handle, HotkeyId, Native.MOD_WIN | Native.MOD_NOREPEAT, (uint)Keys.V);
+                WindowsWinV.RestartPending = !WindowsWinV.Owned;
+                return winVHook.Install(Handle, Program.WinVMessage) || WindowsWinV.Owned;
+            }
 
             winVHook.Uninstall();
             Keys key;
@@ -678,6 +686,14 @@ namespace SmartClipboard
             bool fkey = key >= Keys.F1 && key <= Keys.F24;
             if (!fkey && (mods == 0 || mods == Native.MOD_SHIFT)) return false; // would hijack normal typing
             return Native.RegisterHotKey(Handle, HotkeyId, mods | Native.MOD_NOREPEAT, (uint)key);
+        }
+
+        /// <summary>Explorer reads its disabled shortcuts when it starts, so this is the moment Win+V becomes free or goes back to Windows.</summary>
+        void OnExplorerRestarted()
+        {
+            WindowsWinV.RestartPending = false;
+            RegisterHotkey();
+            if (settingsForm != null && !settingsForm.IsDisposed) settingsForm.RefreshSystemPage();
         }
 
         void UpdateChrome()
