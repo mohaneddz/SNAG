@@ -266,13 +266,13 @@ namespace SmartClipboard
         }
     }
 
-    /// <summary>Type / category dropdown at the right end of the heading row.</summary>
+    /// <summary>Type / category checklist at the right end of the heading row.</summary>
     internal class FilterSelector : FlatControl
     {
-        public static readonly string[] ClipLabels = { "All types", "Text", "Code", "Images", "Files", "Links", "Pinned" };
+        public static readonly string[] ClipLabels = { "All types", "Text", "Code", "Images", "Files", "Links" };
 
         string[] labels = ClipLabels;
-        public int Selected;
+        FilterState state = new FilterState();
         public Func<int, int> CountProvider;
         public event Action Changed;
         bool hover, menuOpen;
@@ -284,32 +284,39 @@ namespace SmartClipboard
             Cursor = Cursors.Hand;
         }
 
-        public string CurrentLabel
+        string Caption
         {
-            get { return (Selected >= 0 && Selected < labels.Length) ? labels[Selected] : ""; }
+            get { return state.Picks.Count == 0 ? labels[0] : state.Picks.Count == 1 ? labels[state.Picks.Min] : state.Picks.Count + " types"; }
         }
 
-        public void SetOptions(string[] newLabels, int selectedIndex)
+        public void SetOptions(string[] newLabels, FilterState newState)
         {
-            labels = newLabels != null && newLabels.Length > 0 ? newLabels : ClipLabels;
-            Selected = Math.Max(0, Math.Min(labels.Length - 1, selectedIndex));
+            labels = newLabels;
+            state = newState;
             Invalidate();
         }
 
-        public int IndexOf(string label) { return Array.IndexOf(labels, label); }
-
-        public void Choose(int index)
+        public void Toggle(int index)
         {
-            if (index == Selected) return;
-            Selected = index;
-            Invalidate();
-            if (Changed != null) Changed();
+            state.Toggle(index, labels.Length);
+            RaiseChanged();
         }
 
+        public void PickOnly(int index)
+        {
+            state.PickOnly(index);
+            RaiseChanged();
+        }
+
+        /// <summary>Steps through the categories one at a time.</summary>
         public void Cycle(int dir)
         {
-            if (labels.Length == 0) return;
-            Selected = (Selected + dir + labels.Length) % labels.Length;
+            int from = state.Picks.Count == 0 ? 0 : dir > 0 ? state.Picks.Max : state.Picks.Min;
+            PickOnly((from + dir + labels.Length) % labels.Length);
+        }
+
+        void RaiseChanged()
+        {
             Invalidate();
             if (Changed != null) Changed();
         }
@@ -320,46 +327,29 @@ namespace SmartClipboard
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
-            if (e.Button == MouseButtons.Right)
-            {
-                if (Selected != 0)
-                {
-                    Selected = 0;
-                    Invalidate();
-                    if (Changed != null) Changed();
-                }
-                return;
-            }
-            if (e.Button == MouseButtons.Left) ShowDropdown();
+            if (e.Button == MouseButtons.Right && state.Picks.Count > 0) PickOnly(0);
+            else if (e.Button == MouseButtons.Left) ShowDropdown();
         }
 
-        public void ShowDropdown()
+        /// <summary>Checklist that stays open while categories are ticked; clicking outside or Esc closes it.</summary>
+        void ShowDropdown()
         {
-            if (labels.Length == 0) return;
             var m = new ContextMenuStrip { Font = Fonts.Ui, ShowCheckMargin = true, ShowImageMargin = false };
             for (int i = 0; i < labels.Length; i++)
             {
                 int idx = i;
-                string text = labels[i];
-                if (CountProvider != null)
-                {
-                    int c = CountProvider(idx);
-                    if (c >= 0) text = text + "  (" + c + ")";
-                }
-                var mi = new ToolStripMenuItem(text) { Checked = idx == Selected };
+                string text = CountProvider == null ? labels[i] : labels[i] + "  (" + CountProvider(i) + ")";
+                var mi = new ToolStripMenuItem(text) { Checked = state.IsPicked(i) };
                 mi.Click += (s, ev) =>
                 {
-                    if (Selected != idx)
-                    {
-                        Selected = idx;
-                        Invalidate();
-                        if (Changed != null) Changed();
-                    }
+                    Toggle(idx);
+                    for (int k = 0; k < m.Items.Count; k++) ((ToolStripMenuItem)m.Items[k]).Checked = state.IsPicked(k);
                 };
                 m.Items.Add(mi);
             }
             menuOpen = true;
             Invalidate();
+            m.Closing += (s, ev) => { if (ev.CloseReason == ToolStripDropDownCloseReason.ItemClicked) ev.Cancel = true; };
             m.Closed += (s, ev) =>
             {
                 menuOpen = false;
@@ -375,7 +365,7 @@ namespace SmartClipboard
             Theme t = Theme.Current;
             Graphics g = e.Graphics;
             g.Clear(t.Bg);
-            bool active = Selected > 0;
+            bool active = state.Picks.Count > 0;
             var r = new Rectangle(0, 0, Width, Height);
             Gfx.FillRound(g, active ? t.Bright : hover || menuOpen ? t.SurfaceHover : t.Surface, r, S(11));
             Gfx.DrawRound(g, active || menuOpen || hover ? t.Accent : t.Border, r, S(11), 1.3f * Theme.Scale);
@@ -384,7 +374,7 @@ namespace SmartClipboard
             int chevron = S(16);
             Gfx.Glyph(g, Glyphs.ChevronDown, Fonts.IconSmall, ink, new Rectangle(Width - chevron - S(8), 0, chevron, Height));
             var tr = new Rectangle(S(11), 0, Math.Max(0, Width - chevron - S(21)), Height);
-            TextRenderer.DrawText(g, CurrentLabel, Fonts.UiTab, tr, ink, Gfx.Line);
+            TextRenderer.DrawText(g, Caption, Fonts.UiTab, tr, ink, Gfx.Line);
         }
     }
 }

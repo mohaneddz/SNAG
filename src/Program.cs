@@ -16,6 +16,9 @@ namespace SmartClipboard
         /// <summary>Posted by WinVHook when Win+V is intercepted.</summary>
         public static readonly int WinVMessage = Native.RegisterWindowMessage("SmartClipboard.WinVTrigger");
 
+        /// <summary>Broadcast by Explorer when the taskbar comes back after a restart.</summary>
+        public static readonly int TaskbarCreatedMessage = Native.RegisterWindowMessage("TaskbarCreated");
+
         [STAThread]
         static void Main(string[] args)
         {
@@ -49,7 +52,7 @@ namespace SmartClipboard
         }
 
         /// <summary>Appends unexpected errors to error.log in the data folder instead of crashing.</summary>
-        static void Log(Exception ex)
+        internal static void Log(Exception ex)
         {
             if (ex == null) return;
             try { File.AppendAllText(Path.Combine(DataDir, "error.log"), DateTime.Now.ToString("s") + "  " + ex + Environment.NewLine + Environment.NewLine); }

@@ -36,15 +36,12 @@ namespace SmartClipboard
     {
         public static readonly string[] EmojiCategories =
         {
-            "All", "Favs", "Recent", "Custom", "Smileys", "People", "Animals", "Food", "Travel", "Activities", "Objects", "Symbols", "Flags"
+            "All", "Smileys", "People", "Animals", "Food", "Travel", "Activities", "Objects", "Symbols", "Flags"
         };
 
         public static readonly string[] EmojiCategoryIcons =
         {
             "\uE71D", // All
-            "\uE734", // Favs (star)
-            "\uE81C", // Recent (clock)
-            "\uE70F", // Custom (edit/pen)
             "\uE76E", // Smileys
             "\uE716", // People
             "\uE706", // Animals / Nature
@@ -58,12 +55,12 @@ namespace SmartClipboard
 
         public static readonly string[] KaomojiCategories =
         {
-            "All", "Favs", "Recent", "Custom", "Happy", "Love", "Greet", "Shrug", "Sad", "Angry", "Shock", "Smug", "Cool", "Dance", "Sleepy", "Food", "Magic", "Animals", "Decor"
+            "All", "Happy", "Love", "Greet", "Shrug", "Sad", "Angry", "Shock", "Smug", "Cool", "Dance", "Sleepy", "Food", "Magic", "Animals", "Decor"
         };
 
         public static readonly string[] SymbolCategories =
         {
-            "All", "Favs", "Recent", "Custom", "Arrows", "Math", "Currency", "Greek", "Stars", "Checks", "Marks", "Superscript", "Subscript", "Fractions", "Numbers", "Keys", "Box"
+            "All", "Arrows", "Math", "Currency", "Greek", "Stars", "Checks", "Marks", "Superscript", "Subscript", "Fractions", "Numbers", "Keys", "Box"
         };
 
         // Unicode only has some letters raised or lowered. Raised capitals without a form of their own borrow the small one.
@@ -282,51 +279,16 @@ namespace SmartClipboard
 
         // ---------- Filtering ----------
 
-        public static List<ExtraItem> Filter(List<ExtraItem> source, string kind, string category, string query)
+        /// <summary>Shelves are added together, then narrowed to the picked categories. Custom items have no category, so the Custom shelf always keeps them.</summary>
+        public static List<ExtraItem> Filter(List<ExtraItem> source, string kind, string[] labels, FilterState state, string query)
         {
             var customList = GetCustoms(kind);
-            IEnumerable<ExtraItem> q;
-            if (category == "Custom")
+            IEnumerable<ExtraItem> q = state.Shelves == Shelves.None ? customList.Concat(source) : OnShelves(source, customList, kind, state);
+            if (state.Picks.Count > 0)
             {
-                q = customList;
-            }
-            else if (category == "Favs")
-            {
-                var favs = GetFavorites(kind);
-                var map = new Dictionary<string, ExtraItem>();
-                foreach (var it in customList) if (!map.ContainsKey(it.Value)) map[it.Value] = it;
-                foreach (var it in source) if (!map.ContainsKey(it.Value)) map[it.Value] = it;
-                var list = new List<ExtraItem>();
-                foreach (string v in favs)
-                {
-                    ExtraItem found;
-                    if (map.TryGetValue(v, out found)) list.Add(found);
-                    else list.Add(new ExtraItem(v, v, "Favs", ""));
-                }
-                q = list;
-            }
-            else if (category == "Recent")
-            {
-                var r = GetRecents(kind);
-                var map = new Dictionary<string, ExtraItem>();
-                foreach (var it in customList) if (!map.ContainsKey(it.Value)) map[it.Value] = it;
-                foreach (var it in source) if (!map.ContainsKey(it.Value)) map[it.Value] = it;
-                var list = new List<ExtraItem>();
-                foreach (string v in r)
-                {
-                    ExtraItem found;
-                    if (map.TryGetValue(v, out found)) list.Add(found);
-                    else list.Add(new ExtraItem(v, v, "Recent", ""));
-                }
-                q = list;
-            }
-            else if (!string.IsNullOrEmpty(category) && category != "All")
-            {
-                q = source.Where(x => x.Category == category);
-            }
-            else
-            {
-                q = customList.Count > 0 ? customList.Concat(source) : (IEnumerable<ExtraItem>)source;
+                var categories = new HashSet<string>(state.Picks.Select(i => labels[i]));
+                bool keepCustom = state.Has(Shelves.Custom);
+                q = q.Where(x => categories.Contains(x.Category) || (keepCustom && x.IsCustom));
             }
 
             if (!string.IsNullOrWhiteSpace(query))
@@ -335,6 +297,22 @@ namespace SmartClipboard
                 q = q.Where(x => terms.All(t => x.Search.IndexOf(t, StringComparison.Ordinal) >= 0));
             }
             return q.ToList();
+        }
+
+        static IEnumerable<ExtraItem> OnShelves(List<ExtraItem> source, List<ExtraItem> customList, string kind, FilterState state)
+        {
+            var known = new Dictionary<string, ExtraItem>();
+            foreach (var it in customList.Concat(source)) if (!known.ContainsKey(it.Value)) known[it.Value] = it;
+
+            var values = new List<string>();
+            if (state.Has(Shelves.Starred)) values.AddRange(GetFavorites(kind));
+            if (state.Has(Shelves.Recent)) values.AddRange(GetRecents(kind));
+            if (state.Has(Shelves.Custom)) values.AddRange(customList.Select(x => x.Value));
+            foreach (string value in values.Distinct())
+            {
+                ExtraItem found;
+                yield return known.TryGetValue(value, out found) ? found : new ExtraItem(value, value, "Saved", "");
+            }
         }
 
         // ---------- Embedded Official Unicode 16.0 Emoji Loader ----------

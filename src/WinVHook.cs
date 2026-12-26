@@ -10,8 +10,10 @@ namespace SmartClipboard
     ///
     /// Reliability notes: Windows silently removes a low-level hook whose callback is too slow, so the hook
     /// lives on its own thread with a dedicated message pump (a busy UI thread can never stall it), Win key
-    /// state is tracked from the hook's own events (GetAsyncKeyState is stale inside the callback), and a
-    /// watchdog reinstalls the hook periodically in case Windows dropped it anyway.
+    /// state is tracked from the hook's own events and checked against the live state, and a watchdog reinstalls
+    /// the hook periodically in case Windows dropped it anyway.
+    ///
+    /// The hook sees nothing while an administrator window has focus; WindowsWinV covers that case.
     /// </summary>
     internal sealed class WinVHook : IDisposable
     {
@@ -103,10 +105,16 @@ namespace SmartClipboard
         void Hook()
         {
             if (hook != IntPtr.Zero) return;
-            lWin = rWin = ctrl = alt = shift = false;
-            vSwallowed = false;
+            // Read what is held right now: starting from "nothing" would let Win+V through if Win went down before a rehook.
+            lWin = IsDown(VK_LWIN);
+            rWin = IsDown(VK_RWIN);
+            ctrl = IsDown(VK_CONTROL);
+            alt = IsDown(VK_MENU);
+            shift = IsDown(VK_SHIFT);
             hook = Native.SetWindowsHookEx(Native.WH_KEYBOARD_LL, proc, Native.GetModuleHandle(null), 0);
         }
+
+        static bool IsDown(int vk) { return (Native.GetAsyncKeyState(vk) & 0x8000) != 0; }
 
         void Unhook()
         {
@@ -141,8 +149,10 @@ namespace SmartClipboard
                 {
                     if (down)
                     {
-                        bool winDown = lWin || rWin;
-                        if (winDown && !ctrl && !alt && !shift)
+                        // Key-ups that happen on the lock screen or a UAC prompt never arrive here, so a modifier only blocks if it is really held.
+                        bool winDown = lWin || rWin || IsDown(VK_LWIN) || IsDown(VK_RWIN);
+                        bool blocked = (ctrl && IsDown(VK_CONTROL)) || (alt && IsDown(VK_MENU)) || (shift && IsDown(VK_SHIFT));
+                        if (winDown && !blocked)
                         {
                             if (!vSwallowed)
                             {

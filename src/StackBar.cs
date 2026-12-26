@@ -6,27 +6,29 @@ using System.Windows.Forms;
 
 namespace SmartClipboard
 {
-    /// <summary>Heading row: big title, item count, and the favorites and sort buttons.</summary>
+    /// <summary>Heading row: big title, item count, and the shelf (favorites, recent, custom) and sort buttons.</summary>
     internal class StackBar : FlatControl, IAnimated
     {
-        const int CountPart = 0, StarPart = 1, SortPart = 2;
+        const int CountPart = 0, StarPart = 1, RecentPart = 2, CustomPart = 3, SortPart = 4;
 
-        public event Action StarClicked, SortClicked;
+        public event Action SortClicked;
+        public event Action<Shelves> ShelfClicked;
         /// <summary>Raised with the screen point to drop the history-limit menu at.</summary>
         public event Action<Point> CountClicked;
 
         readonly Spring drop = new Spring(1f, 210f, 13f), bump = new Spring(1f, 380f, 12f), star = new Spring(0, 160f, 9f), sort = new Spring(0, 200f, 14f);
         readonly ToolTip tips = new ToolTip { ShowAlways = true, InitialDelay = 400 };
-        readonly Rectangle[] parts = new Rectangle[3];
+        readonly Rectangle[] parts = new Rectangle[5];
         string title = "";
         int count = -1, hover = -1;
-        bool starred, starShown = true, sortShown = true, mostUsed;
+        Shelves shown = Shelves.Starred, active;
+        bool sortShown = true, mostUsed;
 
         public StackBar() { Motion.Add(this); }
 
-        public void SetTitle(string text, bool canStar, bool canSort)
+        public void SetTitle(string text, Shelves shelves, bool canSort)
         {
-            starShown = canStar;
+            shown = shelves;
             sortShown = canSort;
             if (text != title) { title = text; drop.Value = 0; drop.Target = 1; Motion.Wake(); if (!Motion.Enabled) drop.Snap(1); }
             Invalidate();
@@ -41,9 +43,11 @@ namespace SmartClipboard
             Invalidate();
         }
 
-        public void SetState(bool isStarred, bool isMostUsed)
+        public void SetState(Shelves activeShelves, bool isMostUsed)
         {
-            if (isStarred != starred) { starred = isStarred; star.Target += starred ? 1f : -1f; }
+            Shelves changed = active ^ activeShelves;
+            active = activeShelves;
+            if ((changed & Shelves.Starred) != 0) star.Target += IsOn(Shelves.Starred) ? 1f : -1f;
             if (isMostUsed != mostUsed) { mostUsed = isMostUsed; sort.Target = mostUsed ? 1f : 0f; }
             Motion.Wake();
             Invalidate();
@@ -57,6 +61,26 @@ namespace SmartClipboard
         }
 
         public void ReleaseGraphics() { hover = -1; drop.Snap(1); bump.Snap(1); star.Snap(star.Target); sort.Snap(sort.Target); }
+
+        bool IsOn(Shelves shelf) { return (active & shelf) != 0; }
+
+        static Shelves ShelfOf(int part)
+        {
+            return part == StarPart ? Shelves.Starred : part == RecentPart ? Shelves.Recent : part == CustomPart ? Shelves.Custom : Shelves.None;
+        }
+
+        string TipFor(int part)
+        {
+            switch (part)
+            {
+                case CountPart: return "Items kept in history. Click to change the limit";
+                case StarPart: return sortShown ? "Pinned" : "Favorites";
+                case RecentPart: return "Recently used";
+                case CustomPart: return "Added by you";
+                case SortPart: return mostUsed ? "Sorted by most used" : "Sorted by recent";
+                default: return null;
+            }
+        }
 
         int HitTest(Point p)
         {
@@ -77,8 +101,7 @@ namespace SmartClipboard
             if (part == hover) return;
             hover = part;
             Cursor = part >= 0 ? Cursors.Hand : Cursors.Default;
-            tips.SetToolTip(this, part == CountPart ? "Items kept in history. Click to change the limit" : part == StarPart ? (starred ? "Show everything" : sortShown ? "Pinned only" : "Favorites only")
-                : part == SortPart ? (mostUsed ? "Sorted by most used" : "Sorted by recent") : null);
+            tips.SetToolTip(this, TipFor(part));
             Invalidate();
         }
 
@@ -88,8 +111,8 @@ namespace SmartClipboard
             if (e.Button != MouseButtons.Left) return;
             int part = HitTest(e.Location);
             if (part == CountPart && CountClicked != null) CountClicked(PointToScreen(new Point(parts[CountPart].Left, parts[CountPart].Bottom)));
-            else if (part == StarPart && StarClicked != null) StarClicked();
             else if (part == SortPart && SortClicked != null) SortClicked();
+            else if (ShelfOf(part) != Shelves.None && ShelfClicked != null) ShelfClicked(ShelfOf(part));
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -102,7 +125,13 @@ namespace SmartClipboard
             int button = S(Height > S(60) ? 34 : 28), y = (Height - button) / 2, x = Width - S(6);
             for (int i = 0; i < parts.Length; i++) parts[i] = Rectangle.Empty;
             if (sortShown) { x -= button; parts[SortPart] = new Rectangle(x, y, button, button); x -= S(5); }
-            if (starShown) { x -= button; parts[StarPart] = new Rectangle(x, y, button, button); x -= S(5); }
+            for (int part = CustomPart; part >= StarPart; part--)
+            {
+                if ((shown & ShelfOf(part)) == 0) continue;
+                x -= button;
+                parts[part] = new Rectangle(x, y, button, button);
+                x -= S(5);
+            }
 
             float titleW = Gfx.FreeSize(g, title, Fonts.Headline).Width, left = S(16);
             GraphicsState state = g.Save();
@@ -137,7 +166,9 @@ namespace SmartClipboard
                 }
             }
 
-            if (starShown) PaintButton(g, t, StarPart, starred ? Glyphs.StarFilled : Glyphs.Star, starred, star.Value * 144f);
+            if (!parts[StarPart].IsEmpty) PaintButton(g, t, StarPart, IsOn(Shelves.Starred) ? Glyphs.StarFilled : Glyphs.Star, IsOn(Shelves.Starred), star.Value * 144f);
+            if (!parts[RecentPart].IsEmpty) PaintButton(g, t, RecentPart, Glyphs.History, IsOn(Shelves.Recent), 0);
+            if (!parts[CustomPart].IsEmpty) PaintButton(g, t, CustomPart, Glyphs.Edit, IsOn(Shelves.Custom), 0);
             if (sortShown) PaintButton(g, t, SortPart, Glyphs.Sort, mostUsed, sort.Value * 180f);
         }
 

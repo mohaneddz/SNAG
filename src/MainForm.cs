@@ -34,7 +34,7 @@ namespace SmartClipboard
         readonly StackBar stackBar;
         readonly FooterBar footer;
         readonly HeaderScene scene;
-        readonly int[] modeFilters = new int[6];
+        readonly FilterState[] modeFilters = Enumerable.Range(0, 6).Select(i => new FilterState()).ToArray();
         readonly float displayScale;
         float zoom = 1f;
         readonly GlyphButton btnAdd, btnTop, btnSettings, btnEnlarge, btnClose;
@@ -108,24 +108,18 @@ namespace SmartClipboard
             preview = new PreviewForm(worker);
             zoomPopup = new ZoomPopup();
 
-            filters.CountProvider = idx => items.Count(it => MatchesFilter(it, idx));
+            filters.CountProvider = idx => items.Count(it => MatchesType(it, idx));
             modeBar.Changed += OnModeChanged;
             search.Box.TextChanged += (s, e) => RefreshActiveView(false);
-            filters.Changed += () => { modeFilters[(int)modeBar.Selected] = filters.Selected; SyncExtrasTabs(); RefreshActiveView(true); SyncStackBar(); };
+            filters.Changed += () => { SyncExtrasTabs(); RefreshActiveView(true); };
             extrasPanel.ItemClicked += it => { if (settings.ClickAction == ClickAction.Paste) OnExtraPaste(it); else OnExtraCopy(it); };
             extrasPanel.ItemPasteRequested += OnExtraPaste;
             extrasPanel.ItemCopyRequested += OnExtraCopy;
             extrasPanel.ItemFavoriteToggled += OnExtraFavorite;
             extrasPanel.ItemDeleteRequested += OnExtraDelete;
             extrasPanel.ZoomChanged += (it, rect) => { if (it == null) zoomPopup.HideZoom(); else zoomPopup.ShowExtra(modeBar.Selected, it, rect, Bounds); };
-            extrasPanel.CategoryTabSelected += idx =>
-            {
-                filters.Selected = idx;
-                filters.Invalidate();
-                modeFilters[(int)modeBar.Selected] = idx;
-                RefreshActiveView(true);
-                SyncStackBar();
-            };
+            extrasPanel.CategoryToggled += filters.Toggle;
+            extrasPanel.CategoryPickedAlone += filters.PickOnly;
             gifPanel.PasteFileRequested += PasteGifFile;
             gifPanel.CopyFileRequested += CopyGifFile;
             gifPanel.PasteUrlRequested += PasteText;
@@ -153,7 +147,7 @@ namespace SmartClipboard
             footer.ResumeClicked += TogglePause;
             footer.JumpRequested += list.ScrollToFraction;
             stackBar.SortClicked += ToggleSort;
-            stackBar.StarClicked += ToggleStarred;
+            stackBar.ShelfClicked += ToggleShelf;
             stackBar.CountClicked += ShowLimitMenu;
             extrasPanel.HintChanged += UpdateFooterHint;
             gifPanel.HintChanged += UpdateFooterHint;
@@ -291,6 +285,7 @@ namespace SmartClipboard
             }
             if (m.Msg == Program.ShowMessage) { ShowWindow(true); return; }
             if (m.Msg == Program.WinVMessage) { OnHotkey(); return; }
+            if (m.Msg == Program.TaskbarCreatedMessage) OnExplorerRestarted();
             base.WndProc(ref m);
         }
 
@@ -668,8 +663,15 @@ namespace SmartClipboard
         bool RegisterHotkey()
         {
             Native.UnregisterHotKey(Handle, HotkeyId);
+            WindowsWinV.Owned = false;
             if (settings.ReplaceWinV)
-                return winVHook.Install(Handle, Program.WinVMessage);
+            {
+                WindowsWinV.SetDisabled(true);
+                if (AppSettings.WindowsClipboardHistoryEnabled) AppSettings.WindowsClipboardHistoryEnabled = false;
+                WindowsWinV.Owned = Native.RegisterHotKey(Handle, HotkeyId, Native.MOD_WIN | Native.MOD_NOREPEAT, (uint)Keys.V);
+                WindowsWinV.RestartPending = !WindowsWinV.Owned;
+                return winVHook.Install(Handle, Program.WinVMessage) || WindowsWinV.Owned;
+            }
 
             winVHook.Uninstall();
             Keys key;
@@ -678,6 +680,14 @@ namespace SmartClipboard
             bool fkey = key >= Keys.F1 && key <= Keys.F24;
             if (!fkey && (mods == 0 || mods == Native.MOD_SHIFT)) return false; // would hijack normal typing
             return Native.RegisterHotKey(Handle, HotkeyId, mods | Native.MOD_NOREPEAT, (uint)key);
+        }
+
+        /// <summary>Explorer reads its disabled shortcuts when it starts, so this is the moment Win+V becomes free or goes back to Windows.</summary>
+        void OnExplorerRestarted()
+        {
+            WindowsWinV.RestartPending = false;
+            RegisterHotkey();
+            if (settingsForm != null && !settingsForm.IsDisposed) settingsForm.RefreshSystemPage();
         }
 
         void UpdateChrome()
@@ -825,51 +835,50 @@ namespace SmartClipboard
             gifPanel.Visible = m == AppMode.Gifs;
             gifPanel.SetActive(m == AppMode.Gifs);
 
-            int saved = modeFilters[(int)m];
             switch (m)
             {
                 case AppMode.Clipboard:
                     filters.Visible = true;
-                    filters.CountProvider = idx => items.Count(it => MatchesFilter(it, idx));
-                    filters.SetOptions(FilterSelector.ClipLabels, saved);
+                    filters.CountProvider = idx => items.Count(it => MatchesType(it, idx));
+                    filters.SetOptions(FilterSelector.ClipLabels, Filter);
                     search.SetPlaceholder("Find your stuff...");
                     tips.SetToolTip(btnAdd, "New snippet (Ctrl+N)");
                     break;
                 case AppMode.Emoji:
                     filters.Visible = true;
                     filters.CountProvider = null;
-                    filters.SetOptions(ExtrasData.EmojiCategories, saved);
-                    extrasPanel.SetCategories(ExtrasData.EmojiCategories, ExtrasData.EmojiCategoryIcons, saved);
+                    filters.SetOptions(ExtrasData.EmojiCategories, Filter);
+                    extrasPanel.SetCategories(ExtrasData.EmojiCategories, ExtrasData.EmojiCategoryIcons, Filter);
                     search.SetPlaceholder("Find a feeling...");
                     tips.SetToolTip(btnAdd, "Add custom emoji (Ctrl+N)");
                     break;
                 case AppMode.Kaomoji:
                     filters.Visible = true;
                     filters.CountProvider = null;
-                    filters.SetOptions(ExtrasData.KaomojiCategories, saved);
-                    extrasPanel.SetCategories(ExtrasData.KaomojiCategories, null, saved);
+                    filters.SetOptions(ExtrasData.KaomojiCategories, Filter);
+                    extrasPanel.SetCategories(ExtrasData.KaomojiCategories, null, Filter);
                     search.SetPlaceholder("Find a face...");
                     tips.SetToolTip(btnAdd, "Add custom kaomoji (Ctrl+N)");
                     break;
                 case AppMode.Symbols:
                     filters.Visible = true;
                     filters.CountProvider = null;
-                    filters.SetOptions(ExtrasData.SymbolCategories, saved);
-                    extrasPanel.SetCategories(ExtrasData.SymbolCategories, null, saved);
+                    filters.SetOptions(ExtrasData.SymbolCategories, Filter);
+                    extrasPanel.SetCategories(ExtrasData.SymbolCategories, null, Filter);
                     search.SetPlaceholder("Find a symbol...");
                     tips.SetToolTip(btnAdd, "Add custom symbol (Ctrl+N)");
                     break;
                 case AppMode.Gifs:
                     filters.Visible = true;
                     filters.CountProvider = null;
-                    filters.SetOptions(GifPanel.FilterLabels, saved);
+                    filters.SetOptions(GifPanel.FilterLabels, Filter);
                     search.SetPlaceholder("Find a GIF...");
                     tips.SetToolTip(btnAdd, "Add local GIF (Ctrl+N)");
                     break;
                 case AppMode.Fancy:
                     filters.Visible = false;
                     filters.CountProvider = null;
-                    extrasPanel.SetCategories(null, null, 0);
+                    extrasPanel.SetCategories(null, null, Filter);
                     search.SetPlaceholder("Type something to dress up...");
                     tips.SetToolTip(btnAdd, "New snippet (Ctrl+N)");
                     break;
@@ -884,20 +893,27 @@ namespace SmartClipboard
 
         static readonly string[] Headlines = { "The Stack.", "The Feels.", "The Faces.", "The Signs.", "The Loops.", "The Drip." };
 
-        /// <summary>Index of the pinned or favorites filter for the current mode, or -1.</summary>
-        int StarredFilter
+        /// <summary>What the current tab is filtered to.</summary>
+        FilterState Filter { get { return modeFilters[(int)modeBar.Selected]; } }
+
+        static Shelves ShelvesFor(AppMode m)
         {
-            get { return modeBar.Selected == AppMode.Fancy ? -1 : filters.IndexOf(modeBar.Selected == AppMode.Clipboard ? "Pinned" : "Favs"); }
+            if (m == AppMode.Fancy) return Shelves.None;
+            return m == AppMode.Clipboard || m == AppMode.Gifs ? Shelves.Starred : Shelves.Starred | Shelves.Recent | Shelves.Custom;
         }
 
         void SyncStackBar()
         {
-            int starred = StarredFilter;
-            stackBar.SetTitle(Headlines[(int)modeBar.Selected], starred >= 0, modeBar.Selected == AppMode.Clipboard);
-            stackBar.SetState(starred >= 0 && filters.Selected == starred, settings.SortBy == SortMode.MostUsed);
+            stackBar.SetTitle(Headlines[(int)modeBar.Selected], ShelvesFor(modeBar.Selected), modeBar.Selected == AppMode.Clipboard);
+            stackBar.SetState(Filter.Shelves, settings.SortBy == SortMode.MostUsed);
         }
 
-        void ToggleStarred() { filters.Choose(filters.Selected == StarredFilter ? 0 : StarredFilter); }
+        void ToggleShelf(Shelves shelf)
+        {
+            Filter.Shelves ^= shelf;
+            RefreshActiveView(true);
+            SyncStackBar();
+        }
 
         void UpdateFooterHint()
         {
@@ -908,9 +924,9 @@ namespace SmartClipboard
         void SyncExtrasTabs()
         {
             AppMode m = modeBar.Selected;
-            if (m == AppMode.Emoji) extrasPanel.SetCategories(ExtrasData.EmojiCategories, ExtrasData.EmojiCategoryIcons, filters.Selected);
-            else if (m == AppMode.Kaomoji) extrasPanel.SetCategories(ExtrasData.KaomojiCategories, null, filters.Selected);
-            else if (m == AppMode.Symbols) extrasPanel.SetCategories(ExtrasData.SymbolCategories, null, filters.Selected);
+            if (m == AppMode.Emoji) extrasPanel.SetCategories(ExtrasData.EmojiCategories, ExtrasData.EmojiCategoryIcons, Filter);
+            else if (m == AppMode.Kaomoji) extrasPanel.SetCategories(ExtrasData.KaomojiCategories, null, Filter);
+            else if (m == AppMode.Symbols) extrasPanel.SetCategories(ExtrasData.SymbolCategories, null, Filter);
         }
 
         void RefreshActiveView(bool immediate)
@@ -921,24 +937,24 @@ namespace SmartClipboard
             string q = search.Box.Text;
             if (m == AppMode.Emoji)
             {
-                extrasPanel.SetData(m, ExtrasData.Filter(ExtrasData.Emojis, "emoji", filters.CurrentLabel, q));
+                extrasPanel.SetData(m, ExtrasData.Filter(ExtrasData.Emojis, "emoji", ExtrasData.EmojiCategories, Filter, q), Filter.Shelves == Shelves.None);
             }
             else if (m == AppMode.Kaomoji)
             {
-                extrasPanel.SetData(m, ExtrasData.Filter(ExtrasData.Kaomojis, "kaomoji", filters.CurrentLabel, q));
+                extrasPanel.SetData(m, ExtrasData.Filter(ExtrasData.Kaomojis, "kaomoji", ExtrasData.KaomojiCategories, Filter, q), Filter.Shelves == Shelves.None);
             }
             else if (m == AppMode.Symbols)
             {
-                extrasPanel.SetData(m, ExtrasData.Filter(ExtrasData.Symbols, "symbol", filters.CurrentLabel, q));
+                extrasPanel.SetData(m, ExtrasData.Filter(ExtrasData.Symbols, "symbol", ExtrasData.SymbolCategories, Filter, q), Filter.Shelves == Shelves.None);
             }
             else if (m == AppMode.Fancy)
             {
                 string src = !string.IsNullOrWhiteSpace(q) ? q : LatestTextClip();
-                extrasPanel.SetData(m, ExtrasData.GenerateFancy(src));
+                extrasPanel.SetData(m, ExtrasData.GenerateFancy(src), false);
             }
             else if (m == AppMode.Gifs)
             {
-                gifPanel.RefreshGifs(q, filters.Selected, immediate);
+                gifPanel.RefreshGifs(q, Filter, immediate);
             }
             UpdateBottom();
         }
@@ -974,7 +990,7 @@ namespace SmartClipboard
             string key = modeBar.Selected == AppMode.Fancy ? it.Name : it.Value;
             bool added = ExtrasData.ToggleFavorite(kind, key);
             ShowToast(added ? "Added to favorites" : "Removed from favorites");
-            if (filters.CurrentLabel == "Favs" || modeBar.Selected == AppMode.Fancy) RefreshActiveView(true);
+            if (Filter.Has(Shelves.Starred) || modeBar.Selected == AppMode.Fancy) RefreshActiveView(true);
         }
 
         void OnExtraDelete(ExtraItem it)
@@ -1031,13 +1047,13 @@ namespace SmartClipboard
         {
             if (search == null) return;
             string[] terms = search.Box.Text.Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-            int f = filters.Selected;
+            FilterState f = Filter;
             IEnumerable<ClipItem> q = items.Where(it => MatchesFilter(it, f) && terms.All(term => it.SearchText.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0));
             if (settings.SortBy == SortMode.MostUsed) q = q.OrderByDescending(x => x.Uses);
             if (settings.PinnedOnTop) q = q.Where(x => x.Pinned).Concat(q.Where(x => !x.Pinned));
             var view = q.ToList();
 
-            bool filtered = terms.Length > 0 || f != 0;
+            bool filtered = terms.Length > 0 || !f.IsEmpty;
             list.EmptyTitle = !filtered ? (settings.Paused ? "Capture is paused" : "Your clipboard is empty") : "Nothing matches";
             list.EmptyHint = !filtered ? "Copy some text, a screenshot or a few files — they'll show up here." : "Try another search or filter.";
             list.SetItems(view);
@@ -1052,16 +1068,21 @@ namespace SmartClipboard
             return days <= 0 ? ClipList.TodaySection : days == 1 ? "Yesterday" : days < 7 ? "Last 7 days" : "Older";
         }
 
-        static bool MatchesFilter(ClipItem it, int f)
+        static bool MatchesFilter(ClipItem it, FilterState f)
         {
-            switch (f)
+            return (it.Pinned || !f.Has(Shelves.Starred)) && (f.Picks.Count == 0 || f.Picks.Any(type => MatchesType(it, type)));
+        }
+
+        /// <summary>Whether a clip belongs to an entry of FilterSelector.ClipLabels.</summary>
+        static bool MatchesType(ClipItem it, int type)
+        {
+            switch (type)
             {
                 case 1: return it.Kind == ClipKind.Text && it.TextKind != TextKind.Link && it.TextKind != TextKind.Email;
                 case 2: return it.Kind == ClipKind.Text && (it.TextKind == TextKind.Code || it.TextKind == TextKind.Json);
                 case 3: return it.Kind == ClipKind.Image || (it.Kind == ClipKind.Files && (it.Group == FileGroup.Image || it.Group == FileGroup.Video));
                 case 4: return it.Kind == ClipKind.Files;
                 case 5: return it.Kind == ClipKind.Text && (it.TextKind == TextKind.Link || it.TextKind == TextKind.Email);
-                case 6: return it.Pinned;
                 default: return true;
             }
         }
