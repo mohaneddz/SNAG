@@ -25,7 +25,8 @@ namespace SmartClipboard
         const float LingerSeconds = 10f;
 
         static readonly List<IAnimated> actors = new List<IAnimated>();
-        static readonly Timer timer = new Timer { Interval = 15 };
+        // Windows rounds timers up to its 15.6 ms tick; asking for 15 often lands on the tick after, so ask for less.
+        static readonly Timer timer = new Timer { Interval = 10 };
         static readonly Stopwatch clock = Stopwatch.StartNew();
         static double lastTick, lastNudge;
         static bool running, wanted = true, systemAllows = true;
