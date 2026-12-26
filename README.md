@@ -13,12 +13,13 @@ A fast, local-first Windows clipboard manager and creative picker that stays ope
 
 ## Features
 
-- **Replace Windows `Win+V` (with instant Revert)**: One-click option in **Settings → System & Privacy** to replace Windows' built-in `Win+V` clipboard using a low-level keyboard hook (no admin rights, no reboot, no Explorer restart) and revert back anytime.
+- **Replace Windows `Win+V` (and Revert anytime)**: One click in **Settings → System & Privacy** gives `Win+V` to SNAG straight away, with no admin rights. Restarting Explorer (there is a button for it) or signing back in then turns the Windows panel off completely, even over administrator windows and while SNAG is closed. **Revert** gives it back; do that before deleting SNAG.
 - **Animated 3D UI, drawn in code**: The tabs, blobs and spinning jack are solids shaded by a small software renderer, with no image assets or GPU. They tilt toward the pointer, squash when pressed and throw confetti when you copy. The clock stops when nothing moves, and hiding the window frees every rendered shape. Turn it off in **Settings → Appearance → Animations**; Windows' reduced-animation setting is respected too.
 - **Made for big windows too**: Enlarge it (or double-click the title bar) and cards flow into columns, search moves up beside the logo, and tabs, buttons, emojis and GIFs grow with the window. Arrow keys move through the grid.
-- **Quick controls**: `Ctrl+K` jumps to search, the star shows only pins or favorites, and clicking the item count changes the history limit.
+- **Quick controls**: `Ctrl+K` jumps to search, the star shows only pins or favorites, the clock and pen show recently used and your own items, and clicking the item count changes the history limit.
 - **Click to copy, stays open**: Click any item in any tab to copy it. Prefer the old behavior? **Settings → Pasting → Clicking an item** can paste straight into the app you're typing in, or just select. Multi-select with `Ctrl`/`Shift` and paste in one go.
-- **6 Modes & a Type Filter**: Switch between **Clips**, **Emoji**, **Kaomoji**, **Symbols**, **GIFs**, and **Fancy Text** (`Ctrl+Tab`).
+- **Multi-select filters**: Tick as many categories or clip types as you like, in the category row or the dropdown (it stays open). Right-click a category to show only that one, and combine with the star, clock and pen: *favorites* that are *Sad* or *Love*.
+- **6 Modes**: Switch between **Clips**, **Emoji**, **Kaomoji**, **Symbols**, **GIFs**, and **Fancy Text** (`Ctrl+Tab`).
 - **Full-Color Unicode 16.0 Emojis & All 270 Flags**: Hardware-accelerated Direct2D/DirectWrite color emoji rendering + locally cached real country flag PNGs.
 - **345 Kaomojis, 335 Symbols & 25 Fancy Text Styles**: Searchable catalogs with monochrome category tabs, section separators, persistent **Favorites** (middle-click or right-click), and **Custom user items** (`+` / `Ctrl+N`).
 - **GIFs Picker**: Animated GIF grid with an offline local GIF library plus optional online search via **KLIPY** or **GIPHY**.

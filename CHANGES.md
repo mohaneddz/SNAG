@@ -1,3 +1,13 @@
+# SNAG 2.1.0
+
+- **Multi-select filters** for clips, emojis, kaomojis, symbols and GIFs. Click categories to add or remove them, right-click for only one. The dropdown stays open while you tick.
+- **Favorites, recent and custom are icons** beside the heading instead of categories, and combine with the picked categories.
+- **Windows' Win+V can be fully off**: SNAG disables it in Explorer and holds the shortcut itself, so it also works over administrator windows. Takes effect after an Explorer restart or sign-in; Revert restores it.
+- **Fixed** Windows' clipboard opening when Win was held while the keyboard hook refreshed, or after a modifier was released on the lock screen.
+- **Fixed** favorites and recents being split into a section per item.
+
+---
+
 # SNAG 2.0.0
 
 - **SNAG Pop look**: puffy 3D tabs, blobs and stickers, drawn and animated in code, that react to the pointer.
