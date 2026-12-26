@@ -695,6 +695,7 @@ namespace SmartClipboard
                 new[] { "Double-click titlebar", "Enlarge window to working area / restore" },
                 new[] { "Ctrl + Tab", "Switch mode (Clips, Emoji, Kaomoji, Symbols, GIFs, Fancy)" },
                 new[] { "Tab / Shift + Tab", "Cycle active filter or category" },
+                new[] { "Click / Right-click a category", "Add or remove it / show only that one" },
                 new[] { "Ctrl + N", "New snippet or add custom Emoji / Kaomoji / Symbol / GIF" },
                 new[] { "Ctrl + C / Ctrl + Shift + C", "Copy item(s) / copy paths or plain text" },
                 new[] { "Ctrl + E / F2", "Edit text item / rename item label" },

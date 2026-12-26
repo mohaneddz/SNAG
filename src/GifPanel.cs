@@ -45,7 +45,7 @@ namespace SmartClipboard
         public event Action<string> ToastRequested;
         public event Action<GifEntry, Rectangle> ZoomChanged;
 
-        public static readonly string[] FilterLabels = { "All", "Favs", "Online", "Local" };
+        public static readonly string[] FilterLabels = { "All", "Online", "Local" };
 
         readonly AppSettings settings;
         readonly List<GifEntry> entries = new List<GifEntry>();
@@ -53,7 +53,7 @@ namespace SmartClipboard
         readonly Timer searchDebounce = new Timer { Interval = 450 };
 
         string pendingQuery = "";
-        int filterMode; // 0 = All, 1 = Online, 2 = Local
+        bool wantFavs, wantOnline = true, wantLocal = true;
         int requestVersion;
         int scrollY, maxScroll, hoverIndex = -1, hoverBtn = -1;
         int cols = 2, cellW = 160, cellH = 104, gap = 8, padX = 8;
@@ -120,10 +120,12 @@ namespace SmartClipboard
             else animTimer.Stop();
         }
 
-        public void RefreshGifs(string query, int filter, bool immediate)
+        public void RefreshGifs(string query, FilterState filter, bool immediate)
         {
             pendingQuery = (query ?? "").Trim();
-            filterMode = filter;
+            wantFavs = filter.Has(Shelves.Starred);
+            wantOnline = filter.Picks.Count == 0 || filter.IsPicked(1);
+            wantLocal = filter.Picks.Count == 0 || filter.IsPicked(2);
             searchDebounce.Stop();
             if (immediate) ReloadNow();
             else searchDebounce.Start();
@@ -136,9 +138,6 @@ namespace SmartClipboard
             scrollY = 0;
             hoverIndex = -1;
 
-            bool wantFavs = filterMode == 1;
-            bool wantLocal = filterMode == 0 || filterMode == 3;
-            bool wantOnline = filterMode == 0 || filterMode == 2;
             bool hasKey = !string.IsNullOrWhiteSpace(settings.GifApiKey);
 
             if (wantFavs)
@@ -193,7 +192,7 @@ namespace SmartClipboard
             {
                 if (string.IsNullOrEmpty(key)) continue;
                 bool isUrl = key.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || key.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
-                if (!isUrl && !File.Exists(key)) continue;
+                if (isUrl ? !wantOnline : !wantLocal || !File.Exists(key)) continue;
                 string title = isUrl ? "Favorite GIF" : Path.GetFileNameWithoutExtension(key);
                 if (!string.IsNullOrEmpty(query) && title.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0) continue;
                 var entry = isUrl
@@ -491,7 +490,7 @@ namespace SmartClipboard
             {
                 bool added = ExtrasData.ToggleFavorite("gif", favKey);
                 if (ToastRequested != null) ToastRequested(added ? "Added GIF to favorites" : "Removed from favorites");
-                if (filterMode == 1) ReloadNow(); else Invalidate();
+                if (wantFavs) ReloadNow(); else Invalidate();
             };
             m.Items.Add(favItem);
 
@@ -522,7 +521,7 @@ namespace SmartClipboard
                                 BeginInvoke((MethodInvoker)delegate
                                 {
                                     if (ToastRequested != null) ToastRequested("Saved to Local GIFs");
-                                    if (filterMode == 2) ReloadNow();
+                                    if (wantLocal && !wantFavs) ReloadNow();
                                 });
                             }
                             catch { }
@@ -720,7 +719,7 @@ namespace SmartClipboard
             {
                 bool added = ExtrasData.ToggleFavorite("gif", GifFavKey(entries[idx]));
                 if (ToastRequested != null) ToastRequested(added ? "Added GIF to favorites" : "Removed from favorites");
-                if (filterMode == 1) ReloadNow(); else Invalidate();
+                if (wantFavs) ReloadNow(); else Invalidate();
             }
             else if (e.Button == MouseButtons.Right) ShowEntryMenu(entries[idx], PointToScreen(e.Location));
         }

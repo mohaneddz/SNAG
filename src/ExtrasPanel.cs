@@ -17,7 +17,7 @@ namespace SmartClipboard
         public event Action<ExtraItem> ItemCopyRequested;
         public event Action<ExtraItem> ItemFavoriteToggled;
         public event Action<ExtraItem> ItemDeleteRequested;
-        public event Action<int> CategoryTabSelected;
+        public event Action<int> CategoryToggled, CategoryPickedAlone;
         public event Action<ExtraItem, Rectangle> ZoomChanged;
 
         class SectionBlock
@@ -36,7 +36,8 @@ namespace SmartClipboard
 
         string[] tabLabels = new string[0];
         string[] tabIcons;
-        int activeTab;
+        FilterState picks = new FilterState();
+        bool grouped = true;
         readonly List<Rectangle> tabRects = new List<Rectangle>();
         int tabScrollX, maxTabScrollX, hoverTab = -1, hoverArrow;
         readonly Spring tabSlide = new Spring(0, 210f, 27f);
@@ -146,14 +147,14 @@ namespace SmartClipboard
             get { return items.Count > 0 ? items[0] : null; }
         }
 
-        public void SetCategories(string[] labels, string[] icons, int selected)
+        public void SetCategories(string[] labels, string[] icons, FilterState state)
         {
             tabLabels = labels ?? new string[0];
             tabIcons = icons;
-            activeTab = Math.Max(0, Math.Min(tabLabels.Length - 1, selected));
+            picks = state;
             hoverTab = -1;
             MeasureTabs();
-            EnsureActiveTabVisible();
+            ShowPickedTab();
             Invalidate();
         }
 
@@ -167,8 +168,10 @@ namespace SmartClipboard
             scrollY = Math.Min(y, maxScroll);
         }
 
-        public void SetData(AppMode newMode, List<ExtraItem> newItems)
+        /// <param name="groupByCategory">Off for the user's own shelves, which keep their own order.</param>
+        public void SetData(AppMode newMode, List<ExtraItem> newItems, bool groupByCategory)
         {
+            grouped = groupByCategory;
             mode = newMode;
             items = newItems ?? new List<ExtraItem>();
             scrollY = 0;
@@ -220,10 +223,11 @@ namespace SmartClipboard
             if (tabScrollX < 0) tabScrollX = 0;
         }
 
-        void EnsureActiveTabVisible()
+        /// <summary>Scrolls to the picked category, unless several are picked or none is.</summary>
+        void ShowPickedTab()
         {
-            if (maxTabScrollX <= 0 || activeTab < 0 || activeTab >= tabRects.Count) { tabSlide.Snap(tabScrollX); return; }
-            Rectangle r = tabRects[activeTab];
+            if (maxTabScrollX <= 0 || picks.Picks.Count > 1) { tabSlide.Snap(tabScrollX); return; }
+            Rectangle r = tabRects[picks.Picks.Count == 0 ? 0 : picks.Picks.Min];
             int margin = S(56); // clear of the arrow and its fade
             if (r.Left - tabScrollX < margin) SlideTabs(r.Left - margin);
             else if (r.Right - tabScrollX > Width - margin) SlideTabs(r.Right - Width + margin);
@@ -287,7 +291,7 @@ namespace SmartClipboard
 
             // Build sections (group by Category so "All" shows clean category separator headers)
             sections.Clear();
-            bool showHeaders = mode != AppMode.Fancy && HasMultipleCategories();
+            bool showHeaders = grouped && mode != AppMode.Fancy && HasMultipleCategories();
             int y = padY;
             int idx = 0;
             while (idx < items.Count)
@@ -518,15 +522,10 @@ namespace SmartClipboard
             int arrow = HitTestArrow(e.Location);
             if (arrow != 0) { if (e.Button == MouseButtons.Left) SlideTabs(tabSlide.Target + arrow * Width * 0.6f); return; }
             int ht = HitTestTab(e.Location);
-            if (ht >= 0 && e.Button == MouseButtons.Left)
+            if (ht >= 0)
             {
-                if (ht != activeTab)
-                {
-                    activeTab = ht;
-                    EnsureActiveTabVisible();
-                    Invalidate();
-                    if (CategoryTabSelected != null) CategoryTabSelected(ht);
-                }
+                if (e.Button == MouseButtons.Left && CategoryToggled != null) CategoryToggled(ht);
+                else if (e.Button == MouseButtons.Right && CategoryPickedAlone != null) CategoryPickedAlone(ht);
                 return;
             }
             int idx = HitTestCell(e.Location);
@@ -714,7 +713,7 @@ namespace SmartClipboard
                     r.Offset(-tabScrollX, 0);
                     if (r.Right < 0 || r.Left > Width) continue;
 
-                    bool sel = i == activeTab;
+                    bool sel = picks.IsPicked(i);
                     bool hov = i == hoverTab;
                     if (sel) Gfx.FillRound(g, t.Bright, r, r.Height / 2);
                     else if (hov) Gfx.FillRound(g, t.Surface, r, r.Height / 2);
@@ -754,7 +753,7 @@ namespace SmartClipboard
         void UpdateHint()
         {
             string hint;
-            if (hoverTab >= 0 && hoverTab < tabLabels.Length) hint = tabLabels[hoverTab];
+            if (hoverTab >= 0 && hoverTab < tabLabels.Length) hint = hoverTab == 0 ? tabLabels[0] : tabLabels[hoverTab] + "  \u00B7  Right-click for only this";
             else if (hoverIndex >= 0 && hoverIndex < items.Count)
             {
                 ExtraItem hi = items[hoverIndex];
