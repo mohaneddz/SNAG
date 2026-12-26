@@ -30,6 +30,8 @@ namespace SmartClipboard
         public event Action SelectionChanged;
         public event Action<float, int> Scrolled;                     // 0 at the top to 1 at the end, and how many screens of cards there are
         public Func<List<ClipItem>, DataObject> DragDataProvider;
+        public event Action<List<ClipItem>> DragStarted;
+        public event Action DragEnded;
 
         /// <summary>Section title for an item; a header is drawn wherever it changes.</summary>
         public Func<ClipItem, string> SectionOf;
@@ -235,8 +237,8 @@ namespace SmartClipboard
         /// <summary>Images and single photo or video files get a picture beside the text.</summary>
         static bool HasPicture(ClipItem it)
         {
-            return it.Kind == ClipKind.Image || (it.Kind == ClipKind.Files && it.Files.Length == 1 && it.HasThumb
-                && (it.Group == FileGroup.Image || it.Group == FileGroup.Video));
+            return !it.Secret && (it.Kind == ClipKind.Image || (it.Kind == ClipKind.Files && it.Files.Length == 1 && it.HasThumb
+                && (it.Group == FileGroup.Image || it.Group == FileGroup.Video)));
         }
 
         int HeightOf(ClipItem it)
@@ -338,7 +340,7 @@ namespace SmartClipboard
         /// <summary>Links and pictures open; everything else copies.</summary>
         static bool QuickOpens(ClipItem it)
         {
-            return it.Kind == ClipKind.Image || (it.Kind == ClipKind.Text && it.TextKind == TextKind.Link) || HasPicture(it);
+            return !it.Secret && (it.Kind == ClipKind.Image || (it.Kind == ClipKind.Text && it.TextKind == TextKind.Link) || HasPicture(it));
         }
 
         // ---------- scrolling ----------
@@ -779,7 +781,10 @@ namespace SmartClipboard
             foreach (CardMotion m in motions.Values) m.Squash.Target = 0;
             SetHover(-1, Part.Body);
             DataObject d = DragDataProvider(items);
-            if (d != null) DoDragDrop(d, DragDropEffects.Copy);
+            if (d == null) return;
+            if (DragStarted != null) DragStarted(items);
+            DoDragDrop(d, DragDropEffects.Copy);
+            if (DragEnded != null) DragEnded();
         }
 
         // ---------- painting ----------
@@ -952,10 +957,10 @@ namespace SmartClipboard
         void PaintMeta(Graphics g, Theme t, ClipItem it, Rectangle r, Color sub, Color fill, float heat)
         {
             int x = r.X;
-            bool labeled = !string.IsNullOrEmpty(it.Label);
+            bool labeled = !it.Secret && !string.IsNullOrEmpty(it.Label);
             if (labeled || t.ShowBadges)
             {
-                string badge = labeled ? it.Label : it.KindLabel;
+                string badge = it.Secret ? "Secret" : labeled ? it.Label : it.KindLabel;
                 int bw = Math.Min(r.Width / 2, TextRenderer.MeasureText(g, badge, Fonts.UiSmall, Size.Empty, TextFormatFlags.NoPadding).Width + S(12));
                 var br = new Rectangle(x, r.Y, bw, r.Height);
                 Color tone = labeled ? Theme.Blend(t.Hot, t.Ink, heat) : sub;
@@ -970,7 +975,7 @@ namespace SmartClipboard
                 x += S(18);
                 parts.Add(it.Source);
             }
-            if (!string.IsNullOrEmpty(it.Meta)) parts.Add(it.Meta);
+            if (!it.Secret && !string.IsNullOrEmpty(it.Meta)) parts.Add(it.Meta);
             parts.Add(ShellInfo.TimeAgo(it.Time));
             if (it.Uses > 1) parts.Add("\u00D7" + it.Uses);
             TextRenderer.DrawText(g, string.Join("  \u00B7  ", parts.ToArray()), Fonts.UiSmall, new Rectangle(x, r.Y, Math.Max(0, r.Right - x), r.Height), sub, Gfx.Line);
@@ -981,7 +986,7 @@ namespace SmartClipboard
         {
             if (IsCompact) return S(19);
             if (HasPicture(it)) return Fonts.CardLine + (it.Kind == ClipKind.Image ? S(17) : 0);
-            if (it.Kind == ClipKind.Files) return Fonts.CardLine;
+            if (it.Secret || it.Kind == ClipKind.Files) return Fonts.CardLine;
             if (it.TextKind == TextKind.Color) return Fonts.CardLine;
             if (IsMono(it)) return Fonts.MonoLine * (NeedsTwoLines(it) ? 2 : 1) + S(6);
             return Fonts.CardLine * (NeedsTwoLines(it) ? 2 : 1);
@@ -1001,11 +1006,11 @@ namespace SmartClipboard
         void PaintVisual(Graphics g, Theme t, ClipItem it, Rectangle vis, float heat)
         {
             int rad = S(10);
-            if (it.Kind != ClipKind.Text && !it.ThumbRequested && ThumbNeeded != null) ThumbNeeded(it);
+            if (it.Kind != ClipKind.Text && !it.Secret && !it.ThumbRequested && ThumbNeeded != null) ThumbNeeded(it);
             bool picture = HasPicture(it);
             if (picture && ItemWidth < S(400)) { PaintPicture(g, t, it, vis); return; }
 
-            if (it.Kind == ClipKind.Text && it.TextKind == TextKind.Color)
+            if (!it.Secret && it.Kind == ClipKind.Text && it.TextKind == TextKind.Color)
             {
                 if (it.Swatch.A < 255) Gfx.DrawChecker(g, vis, t.Surface);
                 Gfx.FillRound(g, it.Swatch, vis, rad);
@@ -1018,7 +1023,7 @@ namespace SmartClipboard
             using (var path = Gfx.Round(vis, rad))
             using (var b = new LinearGradientBrush(new Rectangle(vis.X, vis.Y - 1, vis.Width, vis.Height + 2), upper, lower, 70f)) g.FillPath(b, path);
             g.SmoothingMode = SmoothingMode.None;
-            string mark = TileMark(it);
+            string mark = it.Secret ? null : TileMark(it);
             if (mark != null) Gfx.FreeText(g, mark, Fonts.TileMark, t.Ink, vis.X + vis.Width / 2f, vis.Y + vis.Height / 2f);
             else Gfx.Glyph(g, Glyphs.For(it), Fonts.ShapeIcon, t.Ink, vis);
 
@@ -1027,7 +1032,7 @@ namespace SmartClipboard
                 int cardH = HeightOf(it), pw = PictureWidth(cardH), ph = cardH - S(16);
                 PaintPicture(g, t, it, new Rectangle(vis.Right + S(19), vis.Y + (vis.Height - ph) / 2, pw, ph));
             }
-            if (it.Kind == ClipKind.Files && it.Files.Length > 1)
+            if (!it.Secret && it.Kind == ClipKind.Files && it.Files.Length > 1)
             {
                 string n = it.Files.Length > 99 ? "99+" : it.Files.Length.ToString();
                 int bw = TextRenderer.MeasureText(n, Fonts.UiSmall).Width + S(6);
@@ -1066,6 +1071,7 @@ namespace SmartClipboard
 
         void PaintTitle(Graphics g, Theme t, ClipItem it, Rectangle r, Color ink, Color fill, float heat)
         {
+            if (it.Secret) { TextRenderer.DrawText(g, it.Preview, Fonts.Card, r, ink, Gfx.Line); return; }
             if (it.Kind == ClipKind.Image)
             {
                 TextRenderer.DrawText(g, "Image", Fonts.Card, new Rectangle(r.X, r.Y, r.Width, Fonts.CardLine), ink, Gfx.Line);

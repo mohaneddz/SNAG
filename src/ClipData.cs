@@ -154,6 +154,7 @@ namespace SmartClipboard
                 foreach (var it in items) steps.Add(SingleData(it, plain, s));
             }
             steps.RemoveAll(x => x == null);
+            if (items.Any(x => x.Secret)) foreach (DataObject step in steps) SecretClipboard.Guard(step);
             return steps;
         }
 
