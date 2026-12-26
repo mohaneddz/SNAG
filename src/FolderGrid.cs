@@ -24,6 +24,8 @@ namespace SmartClipboard
                 Pitch = new Spring(0, 130f, 12f), Pop = new Spring(0, 300f, 9f), Show = new Spring(1f, 170f, 14f),
                 X = new Spring(0, 210f, 20f), Y = new Spring(0, 210f, 20f);
             public bool Placed, Vanishing;
+            public Bitmap Picture;       // the folder at rest, drawn once
+            public string PictureKey;
             public float Delay, Catch;   // seconds before the entrance starts; 1 to 0 while a sheet drops in
         }
 
@@ -283,9 +285,18 @@ namespace SmartClipboard
             return moving;
         }
 
+        static void DropPicture(Tile t)
+        {
+            if (t.Picture == null) return;
+            t.Picture.Dispose();
+            t.Picture = null;
+            t.PictureKey = null;
+        }
+
         void FinishVanishing()
         {
             Action done = vanished;
+            DropPicture(vanishing);
             known.Remove(vanishing.Folder.Id);
             vanishing = null;
             vanished = null;
@@ -296,6 +307,7 @@ namespace SmartClipboard
 
         public void ReleaseGraphics()
         {
+            foreach (Tile t in known.Values) DropPicture(t);
             openTimer.Stop();
             confetti.Clear();
             hover = pressed = dragged = dropTarget = opening = null;
@@ -456,11 +468,49 @@ namespace SmartClipboard
                 Gfx.FreeText(g, "Drop it in a folder", Fonts.Shape, theme.SubText, Width / 2f, S(14));
             }
             // The hovered and held folders go last so they overlap their neighbours.
-            foreach (Tile t in tiles.OrderBy(t => t == dragged || t == dropTarget ? 2 : t == hover ? 1 : 0)) PaintTile(g, theme, t, tiles.IndexOf(t));
+            foreach (Tile t in tiles.OrderBy(t => t == dragged || t == dropTarget ? 2 : t == hover ? 1 : 0))
+            {
+                if (Resting(t)) DrawResting(g, theme, t, tiles.IndexOf(t));
+                else PaintTile(g, theme, t, tiles.IndexOf(t));
+            }
             if (tiles.Count == 1 && tiles[0].Folder == null && EmptyHint.Length > 0)
                 TextRenderer.DrawText(g, EmptyHint, Fonts.Ui, new Rectangle(S(28), (int)(tiles[0].Y.Value + FolderWidth * 0.36f + S(52)), Width - S(56), S(70)), theme.SubText, Gfx.Wrap | TextFormatFlags.HorizontalCenter);
             confetti.Paint(g, theme);
             Toast.Paint(g, theme, 0);
+        }
+
+        bool Resting(Tile t)
+        {
+            return t != hover && t != focused && t != dragged && t != dropTarget && t != opening && t.Folder != null && t.Delay <= 0 && t.Catch <= 0
+                && Still(t.Open, 0) && Still(t.Lift, 0) && Still(t.Yaw, 0) && Still(t.Pitch, 0) && Still(t.Pop, 0) && Still(t.Show, 1);
+        }
+
+        static bool Still(Spring s, float at) { return Math.Abs(s.Value - at) < 0.004f && Math.Abs(s.Velocity) < 0.05f; }
+
+        /// <summary>A resting folder is one picture that bobs, which costs a fraction of drawing it.</summary>
+        void DrawResting(Graphics g, Theme theme, Tile t, int index)
+        {
+            float w = FolderWidth;
+            float x = t.X.Value, y = t.Y.Value - scroll;
+            if (y - cellH > Height || y + cellH < 0) return;
+            var size = new Size((int)Math.Ceiling(Math.Min(cellW, w * 1.3f)), (int)Math.Ceiling(w * 1.15f));
+            float centreX = size.Width / 2f, centreY = w * 0.62f;
+            string key = string.Concat(size.Width, "|", t.Folder.Color.ToArgb(), "|", theme.Bg.ToArgb(), "|", FolderIcon.Of(t.Folder), "|",
+                Math.Min(3, t.Folder.Items.Count + t.Folder.Children.Count), t.Folder.Secret);
+            if (t.PictureKey != key)
+            {
+                DropPicture(t);
+                t.Picture = new Bitmap(size.Width, size.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                using (Graphics picture = Graphics.FromImage(t.Picture))
+                {
+                    picture.SmoothingMode = SmoothingMode.AntiAlias;
+                    PaintFolder(picture, theme, t, centreX, centreY, 0, 0);
+                }
+                t.PictureKey = key;
+            }
+            float bob = Motion.Energy * (float)Math.Sin(Motion.Time * 1.8f + index * 0.9f);
+            g.DrawImage(t.Picture, (int)Math.Round(x - centreX), (int)Math.Round(y - centreY + bob * S(2)), t.Picture.Width, t.Picture.Height);
+            PaintCaption(g, theme, t, x, y, w * 0.70f);
         }
 
         /// <summary>Turns a point on the folder (x right, y down, z towards the viewer) into screen space.</summary>
@@ -519,14 +569,19 @@ namespace SmartClipboard
 
         void PaintTile(Graphics g, Theme theme, Tile t, int index)
         {
-            float show = Math.Max(0f, t.Show.Value);
-            if (t.Delay > 0 || show < 0.03f) return;
-            float w = FolderWidth, h = w * 0.70f, energy = Motion.Energy;
-            float lift = t.Lift.Value, open = Math.Max(-0.08f, t.Open.Value), pop = t.Pop.Value;
-            float bob = energy * (float)Math.Sin(Motion.Time * 1.8f + index * 0.9f);
             float centreX = t.X.Value, centreY = t.Y.Value - scroll;
-            if (centreY - cellH > Height || centreY + cellH < 0) return;
+            if (t.Delay > 0 || t.Show.Value < 0.03f || centreY - cellH > Height || centreY + cellH < 0) return;
+            float energy = Motion.Energy;
+            PaintFolder(g, theme, t, centreX, centreY, energy * (float)Math.Sin(Motion.Time * 1.8f + index * 0.9f),
+                energy * 0.09f * (float)Math.Sin(Motion.Time * 1.1f + index * 0.7f));
+            PaintCaption(g, theme, t, centreX, centreY, FolderWidth * 0.70f);
+        }
 
+        void PaintFolder(Graphics g, Theme theme, Tile t, float centreX, float centreY, float bob, float sway)
+        {
+            float show = Math.Max(0f, t.Show.Value);
+            float w = FolderWidth, h = w * 0.70f;
+            float lift = t.Lift.Value, open = Math.Max(-0.08f, t.Open.Value), pop = t.Pop.Value;
             var cam = new Camera
             {
                 X = centreX,
@@ -535,7 +590,7 @@ namespace SmartClipboard
                 Distance = w * 3.2f,
                 Roll = (t.Vanishing ? (1 - show) * 2.4f : (1 - show) * -0.5f) + pop * 0.012f
             };
-            float yaw = t.Yaw.Value + energy * 0.09f * (float)Math.Sin(Motion.Time * 1.1f + index * 0.7f) + 0.10f;
+            float yaw = t.Yaw.Value + sway + 0.10f;
             float pitch = t.Pitch.Value - 0.12f;
             cam.CosYaw = (float)Math.Cos(yaw); cam.SinYaw = (float)Math.Sin(yaw);
             cam.CosPitch = (float)Math.Cos(pitch); cam.SinPitch = (float)Math.Sin(pitch);
@@ -555,7 +610,7 @@ namespace SmartClipboard
             }, corner);
 
             bool glowing = t == hover || t == dropTarget || t == focused;
-            if (t.Folder == null) { PaintNewTile(g, theme, cam, back, w, h, open, glowing); PaintCaption(g, theme, t, centreX, centreY, h); return; }
+            if (t.Folder == null) { PaintNewTile(g, theme, cam, back, w, h, open, glowing); return; }
 
             // Back cover, with its thickness built from stacked darker copies.
             Color edge = Theme.Blend(tint, Color.Black, 0.55f);
@@ -573,7 +628,6 @@ namespace SmartClipboard
             PaintPapers(g, t, cam, w, h, depth, open);
             PaintFront(g, theme, t, cam, w, h, depth, open, tint);
             if (t.Catch > 0) PaintCatch(g, cam, w, h, t.Catch);
-            PaintCaption(g, theme, t, centreX, centreY, h);
         }
 
         /// <summary>Up to three sheets that rise and fan out as the cover opens.</summary>
