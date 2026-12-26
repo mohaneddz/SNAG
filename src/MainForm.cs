@@ -153,7 +153,7 @@ namespace SmartClipboard
             gifPanel.HintChanged += UpdateFooterHint;
             list.SectionOf = SectionTitle;
             InitFolders();
-            Controls.AddRange(new Control[] { modeBar, filters, stackBar, search, viewBar, list, grid, extrasPanel, gifPanel, footer, dock });
+            Controls.AddRange(new Control[] { modeBar, filters, stackBar, search, viewBar, shelf, list, grid, extrasPanel, gifPanel, footer, dock });
             Application.AddMessageFilter(this);
 
             // Tray icon
@@ -722,7 +722,7 @@ namespace SmartClipboard
         void ShowToast(string message, bool success = true)
         {
             if (!settings.ShowToast) return;
-            Toast toast = extrasPanel.Visible ? extrasPanel.Toast : gifPanel.Visible ? gifPanel.Toast : GridShowing ? grid.Toast : list.Toast;
+            Toast toast = extrasPanel.Visible ? extrasPanel.Toast : gifPanel.Visible ? gifPanel.Toast : GridShowing ? grid.Toast : shelfFull ? shelf.Toast : list.Toast;
             toast.Show(message, success);
         }
 
@@ -784,8 +784,8 @@ namespace SmartClipboard
                 top = viewBar.Bottom;
             }
             var content = new Rectangle(0, top, w, Math.Max(0, footer.Top - top));
-            grid.Bounds = content;
-            list.Bounds = content;
+            contentArea = content;
+            LayoutContent();
             extrasPanel.Bounds = content;
             gifPanel.Bounds = content;
             list.Relayout();
@@ -928,7 +928,7 @@ namespace SmartClipboard
         void UpdateFooterHint()
         {
             AppMode m = modeBar.Selected; // not Visible: that is false for every panel until the window is shown
-            footer.SetHint(GridShowing ? "Drag to reorder \u00B7 right-click for more" : m == AppMode.Clipboard ? null : m == AppMode.Gifs ? gifPanel.Hint : extrasPanel.Hint);
+            footer.SetHint(GridShowing || shelfFull ? "Drag to reorder \u00B7 right-click for more" : m == AppMode.Clipboard ? null : m == AppMode.Gifs ? gifPanel.Hint : extrasPanel.Hint);
         }
 
         void SyncExtrasTabs()
@@ -1018,6 +1018,7 @@ namespace SmartClipboard
         void OnAddClicked()
         {
             AppMode m = modeBar.Selected;
+            if (GridShowing) { PromptNewFolder(null, null); return; }
             if (m == AppMode.Clipboard || m == AppMode.Fancy) { CreateSnippet(); return; }
             if (m == AppMode.Gifs) { gifPanel.PromptAddGif(); return; }
             string kind = m == AppMode.Emoji ? "emoji" : m == AppMode.Kaomoji ? "kaomoji" : "symbol";
@@ -1070,9 +1071,12 @@ namespace SmartClipboard
             if (InFolder && !filtered)
             {
                 list.EmptyTitle = "Empty folder";
-                list.EmptyHint = "Press + for a new snippet, or right-click a clip and pick Save to folder. You can also drag one in.";
+                list.EmptyHint = "Press New item, or right-click a clip and pick Save to folder. You can also drag one in.";
             }
             list.SetItems(view);
+            if (InFolder) shelf.SetFolders(openFolder.Children.Where(c => Matches(c, terms)).ToList(), false);
+            LayoutContent();
+            if (OnClips) UpdateFooterHint();
             UpdateBottom();
         }
 
@@ -1109,6 +1113,7 @@ namespace SmartClipboard
             bool clips = modeBar.Selected == AppMode.Clipboard;
             footer.SetSelection(clips ? list.Selection.Count : 0, list.Selection.Count > 0 && list.Selection.All(x => x.HasPaths));
             if (GridShowing) stackBar.SetCount(grid.FolderCount, "folder");
+            else if (InFolder && list.Items.Count == 0 && shelf.FolderCount > 0) stackBar.SetCount(shelf.FolderCount, "folder");
             else stackBar.SetCount(clips ? list.Items.Count : modeBar.Selected == AppMode.Gifs ? gifPanel.ItemCount : extrasPanel.ItemCount);
         }
 
@@ -1811,7 +1816,7 @@ namespace SmartClipboard
             Keys key = keyData & Keys.KeyCode;
             bool shift = (keyData & Keys.Shift) != 0, ctrl = (keyData & Keys.Control) != 0;
             bool searchEmpty = search.Box.TextLength == 0;
-            if (FolderKeys(key, ctrl)) return true;
+            if (FolderKeys(key, ctrl, shift)) return true;
             if (GridShowing && !ctrl && key != Keys.Escape) return base.ProcessCmdKey(ref msg, keyData);
             switch (key)
             {

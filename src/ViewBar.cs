@@ -8,18 +8,25 @@ namespace SmartClipboard
     /// <summary>The Latest / Folders switch on the clips tab, with a puffy 3D thumb that stretches as it slides.</summary>
     internal class ViewBar : FlatControl, IAnimated
     {
+        /// <summary>A button at the right end. Without text it is a round icon.</summary>
+        public class Chip
+        {
+            public string Glyph, Text = "", Tip;
+            public Action Click;
+        }
+
         public event Action<bool> ViewPicked;      // true for Folders
-        public event Action ActionClicked;
 
         readonly PuffySurface thumb = new PuffySurface();
         readonly Spring position = new Spring(0, 230f, 18f), squash = new Spring(0, 380f, 11f), nudge = new Spring(0, 260f, 14f);
-        string action = "", actionGlyph = "";
+        readonly ToolTip tips = new ToolTip { ShowAlways = true, InitialDelay = 400 };
+        Chip[] chips = new Chip[0];
         bool folders, stale = true;
-        int hover = -1;   // 0 Latest, 1 Folders, 2 the action chip
+        int hover = -1;   // 0 Latest, 1 Folders, then the chips
 
         public ViewBar() { Motion.Add(this); }
 
-        public void SetState(bool foldersView, string actionText, string glyph)
+        public void SetState(bool foldersView, params Chip[] actions)
         {
             if (foldersView != folders)
             {
@@ -27,9 +34,8 @@ namespace SmartClipboard
                 position.Target = folders ? 1 : 0;
                 if (!Motion.Running) position.Snap(position.Target);
             }
-            if (actionText != action) nudge.Velocity += 6f;
-            action = actionText ?? "";
-            actionGlyph = glyph ?? "";
+            if (actions.Length != chips.Length) nudge.Velocity += 6f;
+            chips = actions;
             stale = true;
             Motion.Wake();
             Invalidate();
@@ -41,21 +47,35 @@ namespace SmartClipboard
         Rectangle Track { get { return new Rectangle(S(12), (Height - S(32)) / 2, SegmentWidth * 2 + S(6), S(32)); } }
         Rectangle Segment(int i) { Rectangle t = Track; return new Rectangle(t.X + S(3) + SegmentWidth * i, t.Y + S(3), SegmentWidth, t.Height - S(6)); }
 
-        Rectangle Chip
+        /// <summary>Right to left from the window edge. Labels are dropped when there is no room for them.</summary>
+        Rectangle[] ChipRects()
         {
-            get
+            var rects = new Rectangle[chips.Length];
+            var widths = new int[chips.Length];
+            int total = 0;
+            for (int i = 0; i < chips.Length; i++)
             {
-                if (action.Length == 0) return Rectangle.Empty;
-                int w = TextRenderer.MeasureText(action, Fonts.UiTab, Size.Empty, TextFormatFlags.NoPadding).Width + S(40);
-                w = Math.Min(w, Width - Track.Right - S(20));
-                return new Rectangle(Width - w - S(12), (Height - S(30)) / 2, w, S(30));
+                widths[i] = chips[i].Text.Length == 0 ? S(32) : TextRenderer.MeasureText(chips[i].Text, Fonts.UiTab, Size.Empty, TextFormatFlags.NoPadding).Width + S(40);
+                total += widths[i] + S(6);
             }
+            bool tight = total > Width - Track.Right - S(16);
+            int x = Width - S(12);
+            for (int i = chips.Length - 1; i >= 0; i--)
+            {
+                int w = tight ? S(32) : widths[i];
+                x -= w;
+                rects[i] = new Rectangle(x, (Height - S(30)) / 2, w, S(30));
+                x -= S(6);
+            }
+            return rects;
         }
 
         int HitTest(Point p)
         {
             for (int i = 0; i < 2; i++) if (Segment(i).Contains(p)) return i;
-            return Chip.Contains(p) ? 2 : -1;
+            Rectangle[] rects = ChipRects();
+            for (int i = 0; i < rects.Length; i++) if (rects[i].Contains(p)) return i + 2;
+            return -1;
         }
 
         public bool Step(float dt)
@@ -76,6 +96,7 @@ namespace SmartClipboard
             hover = h;
             Cursor = h >= 0 ? Cursors.Hand : Cursors.Default;
             if (h >= 0) { squash.Velocity += 2.2f; Motion.Wake(); }
+            tips.SetToolTip(this, h >= 2 ? chips[h - 2].Tip : null);
             Invalidate();
         }
 
@@ -89,8 +110,27 @@ namespace SmartClipboard
             if (h < 0) return;
             squash.Velocity += 6f;
             Motion.Wake();
-            if (h == 2) { if (ActionClicked != null) ActionClicked(); }
+            if (h >= 2) { hover = -1; chips[h - 2].Click(); }
             else if (ViewPicked != null) ViewPicked(h == 1);
+        }
+
+        void PaintChip(Graphics g, Theme t, Chip chip, Rectangle r, bool lit)
+        {
+            GraphicsState state = g.Save();
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float grow = 1f + nudge.Value * 0.02f + (lit ? 0.05f : 0);
+            g.TranslateTransform(r.X + r.Width / 2f, r.Y + r.Height / 2f);
+            g.ScaleTransform(grow, grow);
+            var body = new RectangleF(-r.Width / 2f, -r.Height / 2f, r.Width, r.Height);
+            using (var path = Gfx.Round(body, r.Height / 2f))
+            {
+                using (var b = new SolidBrush(lit ? t.SurfaceHover : t.Surface)) g.FillPath(b, path);
+                using (var pen = new Pen(lit ? t.Bright : t.Border, 1.3f * Theme.Scale)) g.DrawPath(pen, path);
+            }
+            bool labelled = chip.Text.Length > 0 && r.Width > S(34);
+            Gfx.FreeText(g, chip.Glyph, Fonts.IconSmall, t.Text, labelled ? body.X + S(16) : 0, 0);
+            if (labelled) Gfx.FreeText(g, chip.Text, Fonts.Shape, t.Text, S(9), 0);
+            g.Restore(state);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -123,22 +163,8 @@ namespace SmartClipboard
                 Gfx.Glyph(g, i == 0 ? Glyphs.History : Glyphs.Folder, Fonts.IconSmall, ink, new Rectangle(r.X + S(14) + (r.Width - S(14) - textW) / 2 - S(19), r.Y, S(16), r.Height));
             }
 
-            Rectangle chip = Chip;
-            if (chip.IsEmpty) return;
-            GraphicsState state = g.Save();
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            float grow = 1f + nudge.Value * 0.02f + (hover == 2 ? 0.04f : 0);
-            g.TranslateTransform(chip.X + chip.Width / 2f, chip.Y + chip.Height / 2f);
-            g.ScaleTransform(grow, grow);
-            var body = new RectangleF(-chip.Width / 2f, -chip.Height / 2f, chip.Width, chip.Height);
-            using (var path = Gfx.Round(body, chip.Height / 2f))
-            {
-                using (var b = new SolidBrush(hover == 2 ? t.SurfaceHover : t.Surface)) g.FillPath(b, path);
-                using (var pen = new Pen(hover == 2 ? t.Bright : t.Border, 1.3f * Theme.Scale)) g.DrawPath(pen, path);
-            }
-            Gfx.FreeText(g, actionGlyph, Fonts.IconSmall, t.Text, body.X + S(16), 0);
-            Gfx.FreeText(g, action, Fonts.Shape, t.Text, S(9), 0);
-            g.Restore(state);
+            Rectangle[] rects = ChipRects();
+            for (int i = 0; i < rects.Length; i++) PaintChip(g, t, chips[i], rects[i], hover == i + 2);
         }
     }
 }

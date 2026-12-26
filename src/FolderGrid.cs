@@ -7,10 +7,12 @@ using System.Windows.Forms;
 
 namespace SmartClipboard
 {
+    /// <summary>The whole folders page, the tray that rises during a drag, or the subfolders shelf inside a folder.</summary>
+    internal enum FolderStyle { Page, Tray, Shelf }
+
     /// <summary>
     /// The folders as little 3D objects: they lean towards the pointer, swing their covers open, fan their papers out,
-    /// swallow what is dropped on them and can be dragged into a new order. The same control, as a single row, is the
-    /// tray that rises while a clip is being dragged.
+    /// swallow what is dropped on them and can be dragged into a new order.
     /// </summary>
     internal class FolderGrid : FlatControl, IAnimated
     {
@@ -34,7 +36,8 @@ namespace SmartClipboard
         public readonly Toast Toast;
         public string EmptyHint = "";
 
-        readonly bool tray;
+        readonly FolderStyle style;
+        bool tray { get { return style == FolderStyle.Tray; } }
         readonly List<Tile> tiles = new List<Tile>();
         readonly Dictionary<string, Tile> known = new Dictionary<string, Tile>();
         readonly Confetti confetti = new Confetti();
@@ -47,9 +50,9 @@ namespace SmartClipboard
         Action vanished;
         Tile vanishing;
 
-        public FolderGrid(bool tray)
+        public FolderGrid(FolderStyle style)
         {
-            this.tray = tray;
+            this.style = style;
             Toast = new Toast(this);
             AllowDrop = true;
             Motion.Add(this);
@@ -146,7 +149,8 @@ namespace SmartClipboard
 
         // ---------- layout ----------
 
-        float FolderWidth { get { return Math.Min(cellW * 0.72f, tray ? S(74) : S(150)); } }
+        float FolderWidth { get { return Math.Min(cellW * 0.72f, tray ? S(74) : style == FolderStyle.Shelf ? S(80) : S(150)); } }
+        float RowOffset { get { return tray ? S(14) : style == FolderStyle.Shelf ? S(24) : S(34); } }
         int TopPad { get { return tray ? S(22) : S(10); } }
 
         void Arrange()
@@ -160,24 +164,30 @@ namespace SmartClipboard
             }
             else
             {
-                columns = Math.Max(1, (Width - S(16)) / S(132));
+                columns = Math.Max(1, (Width - S(16)) / S(style == FolderStyle.Shelf ? 116 : 132));
                 cellW = Math.Min(S(210), (Width - S(16)) / (float)columns);
-                cellH = FolderWidth * 0.72f + S(84);
+                cellH = FolderWidth * 0.72f + S(style == FolderStyle.Shelf ? 70 : 84);
             }
             float left = (Width - cellW * columns) / 2f;
             for (int i = 0; i < tiles.Count; i++)
             {
                 Tile t = tiles[i];
-                float x = left + cellW * (i % columns + 0.5f), y = TopPad + cellH * (i / columns) + FolderWidth * 0.36f + (tray ? S(14) : S(34));
+                float x = left + cellW * (i % columns + 0.5f), y = TopPad + cellH * (i / columns) + FolderWidth * 0.36f + RowOffset;
                 if (!t.Placed) { t.X.Snap(x); t.Y.Snap(y); t.Placed = true; }
                 else if (t != dragged) { t.X.Target = x; t.Y.Target = y; }
             }
             ClampScroll();
         }
 
+        /// <summary>The height that shows every row without scrolling.</summary>
+        public int PreferredHeight
+        {
+            get { return tiles.Count == 0 ? 0 : (int)(TopPad + cellH * ((tiles.Count + columns - 1) / columns) + S(6)); }
+        }
+
         float MaxScroll
         {
-            get { return tray || tiles.Count == 0 ? 0 : Math.Max(0, TopPad + cellH * ((tiles.Count + columns - 1) / columns) + S(30) - Height); }
+            get { return tray || tiles.Count == 0 ? 0 : Math.Max(0, PreferredHeight + (style == FolderStyle.Page ? S(24) : 0) - Height); }
         }
 
         void ClampScroll()
@@ -569,7 +579,7 @@ namespace SmartClipboard
         /// <summary>Up to three sheets that rise and fan out as the cover opens.</summary>
         void PaintPapers(Graphics g, Tile t, Camera cam, float w, float h, float depth, float open)
         {
-            int sheets = Math.Min(3, t.Folder.Items.Count);
+            int sheets = Math.Min(3, t.Folder.Items.Count + t.Folder.Children.Count);
             for (int i = 0; i < sheets; i++)
             {
                 float spreadOpen = Math.Min(open, 1.05f), fan = (i - (sheets - 1) / 2f) * spreadOpen * 0.17f, rise = spreadOpen * h * (0.11f + 0.08f * i);
@@ -616,19 +626,8 @@ namespace SmartClipboard
                 g.MultiplyTransform(plane);
             float badge = cover * 0.56f;
             using (var b = new SolidBrush(Color.FromArgb(225, 255, 255, 255))) g.FillEllipse(b, -badge / 2, -badge / 2, badge, badge);
-            string mark = t.Folder.Secret ? Glyphs.Lock : Initial(t.Folder.Name);
-            Font font = t.Folder.Secret ? Fonts.Icon : Fonts.TileMark;
-            float fit = badge / Math.Max(1f, font.GetHeight(g)) * 0.95f;
-            g.ScaleTransform(fit, fit);
-            Gfx.FreeText(g, mark, font, Theme.Blend(tint, Color.Black, 0.62f), 0, 0);
+            FolderIcon.Draw(g, FolderIcon.Of(t.Folder), badge * 0.66f, Theme.Blend(tint, Color.Black, 0.62f));
             g.Restore(state);
-        }
-
-        static string Initial(string name)
-        {
-            name = name.Trim();
-            if (name.Length == 0) return "?";
-            return name.Substring(0, char.IsSurrogatePair(name, 0) ? 2 : 1).ToUpperInvariant();
         }
 
         /// <summary>The sheet falling in after something was saved.</summary>
@@ -662,9 +661,11 @@ namespace SmartClipboard
             string name = t.Folder != null ? t.Folder.Name : "New folder";
             TextRenderer.DrawText(g, name, Fonts.UiTab, new Rectangle((int)x - width / 2, top, width, S(18)), t == hover || t == dropTarget ? theme.Text : Theme.Blend(theme.Text, theme.SubText, 0.25f), Gfx.Center | TextFormatFlags.EndEllipsis);
             if (tray || t.Folder == null) return;
-            int count = t.Folder.Items.Count;
-            string detail = (count == 1 ? "1 item" : count + " items") + (t.Folder.Secret ? "  \u00B7  secret" : "");
-            TextRenderer.DrawText(g, detail, Fonts.UiSmall, new Rectangle((int)x - width / 2, top + S(17), width, S(16)), theme.SubText, Gfx.Center);
+            int count = t.Folder.Items.Count, inside = t.Folder.Children.Count;
+            string detail = count == 1 ? "1 item" : count + " items";
+            if (inside > 0) detail = (count > 0 ? detail + "  \u00B7  " : "") + (inside == 1 ? "1 folder" : inside + " folders");
+            if (t.Folder.Secret) detail += "  \u00B7  secret";
+            TextRenderer.DrawText(g, detail, Fonts.UiSmall, new Rectangle((int)x - width / 2, top + S(17), width, S(16)), theme.SubText, Gfx.Center | TextFormatFlags.EndEllipsis);
         }
     }
 }
