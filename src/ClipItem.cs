@@ -31,6 +31,9 @@ namespace SmartClipboard
         public bool Pinned;
         public int Uses;
 
+        public SavedFolder Folder;        // set for copies kept in a folder; null for history entries
+        public bool Secret { get { return Folder != null && Folder.Secret; } }
+
         // Runtime-only state
         public Bitmap Thumb;
         public bool ThumbRequested;
@@ -194,6 +197,7 @@ namespace SmartClipboard
         {
             get
             {
+                if (Secret) return (string.IsNullOrEmpty(Label) ? "" : Label + "  ") + new string('\u2022', 10);
                 if (preview != null) return preview;
                 if (Kind == ClipKind.Text)
                 {
@@ -250,6 +254,7 @@ namespace SmartClipboard
         {
             get
             {
+                if (Secret) return (Label ?? "") + " " + Source;
                 if (searchText == null)
                 {
                     string body = Kind == ClipKind.Text ? Text : Kind == ClipKind.Files ? string.Join(" ", Files) : "image picture screenshot";
@@ -282,13 +287,13 @@ namespace SmartClipboard
     /// <summary>Loads and saves the history (binary file + PNGs for images).</summary>
     internal static class HistoryStore
     {
-        const int Version = 2;
+        public const int Version = 2;
         static string FilePath { get { return Path.Combine(Program.DataDir, "history.bin"); } }
         public static string ImagesDir { get { return Path.Combine(Program.DataDir, "images"); } }
 
         public static string ImagePath(ClipItem it)
         {
-            return it.ImageFile == null ? null : Path.Combine(ImagesDir, it.ImageFile);
+            return it.ImageFile == null ? null : Path.Combine(it.Folder == null ? ImagesDir : FolderStore.ImagesDir, it.ImageFile);
         }
 
         public static void DeleteFiles(ClipItem it)
@@ -310,23 +315,7 @@ namespace SmartClipboard
                     int n = r.ReadInt32();
                     for (int i = 0; i < n; i++)
                     {
-                        var it = new ClipItem();
-                        it.Id = r.ReadString();
-                        it.Kind = (ClipKind)r.ReadInt32();
-                        it.TextKind = (TextKind)r.ReadInt32();
-                        it.Text = Str(r); it.Html = Str(r); it.Rtf = Str(r);
-                        int fc = r.ReadInt32();
-                        it.Files = new string[fc];
-                        for (int f = 0; f < fc; f++) it.Files[f] = r.ReadString();
-                        it.ImageFile = Str(r);
-                        it.ImageW = r.ReadInt32(); it.ImageH = r.ReadInt32();
-                        it.Hash = Str(r);
-                        it.Time = DateTime.FromBinary(r.ReadInt64());
-                        it.Source = Str(r) ?? "";
-                        it.Pinned = r.ReadBoolean();
-                        it.Uses = r.ReadInt32();
-                        if (ver >= 2) it.Label = Str(r) ?? "";
-                        if (it.Kind == ClipKind.Text && it.TextKind == TextKind.Color) it.Classify();
+                        ClipItem it = ReadItem(r, ver);
                         if (it.Kind == ClipKind.Image && !File.Exists(ImagePath(it) ?? "")) continue;
                         list.Add(it);
                     }
@@ -350,26 +339,53 @@ namespace SmartClipboard
                     w.Write(keep.Count);
                     foreach (var it in keep)
                     {
-                        w.Write(it.Id);
-                        w.Write((int)it.Kind);
-                        w.Write((int)it.TextKind);
-                        Str(w, it.Text); Str(w, it.Html); Str(w, it.Rtf);
-                        w.Write(it.Files.Length);
-                        foreach (string f in it.Files) w.Write(f);
-                        Str(w, it.ImageFile);
-                        w.Write(it.ImageW); w.Write(it.ImageH);
-                        Str(w, it.Hash);
-                        w.Write(it.Time.ToBinary());
-                        Str(w, it.Source);
-                        w.Write(it.Pinned);
-                        w.Write(it.Uses);
-                        Str(w, it.Label);
+                        WriteItem(w, it);
                     }
                 }
                 if (File.Exists(FilePath)) File.Replace(tmp, FilePath, null);
                 else File.Move(tmp, FilePath);
             }
             catch { }
+        }
+
+        public static ClipItem ReadItem(BinaryReader r, int ver)
+        {
+            var it = new ClipItem();
+            it.Id = r.ReadString();
+            it.Kind = (ClipKind)r.ReadInt32();
+            it.TextKind = (TextKind)r.ReadInt32();
+            it.Text = Str(r); it.Html = Str(r); it.Rtf = Str(r);
+            int fc = r.ReadInt32();
+            it.Files = new string[fc];
+            for (int f = 0; f < fc; f++) it.Files[f] = r.ReadString();
+            it.ImageFile = Str(r);
+            it.ImageW = r.ReadInt32(); it.ImageH = r.ReadInt32();
+            it.Hash = Str(r);
+            it.Time = DateTime.FromBinary(r.ReadInt64());
+            it.Source = Str(r) ?? "";
+            it.Pinned = r.ReadBoolean();
+            it.Uses = r.ReadInt32();
+            if (ver >= 2) it.Label = Str(r) ?? "";
+            if (it.Kind == ClipKind.Text && it.TextKind == TextKind.Color) it.Classify();
+            return it;
+        }
+
+        public static void WriteItem(BinaryWriter w, ClipItem it)
+        {
+            w.Write(it.Id);
+            w.Write((int)it.Kind);
+            w.Write((int)it.TextKind);
+            Str(w, it.Text); Str(w, it.Html); Str(w, it.Rtf);
+            w.Write(it.Files.Length);
+            foreach (string f in it.Files) w.Write(f);
+            Str(w, it.ImageFile);
+            w.Write(it.ImageW); w.Write(it.ImageH);
+            Str(w, it.Hash);
+            w.Write(it.Time.ToBinary());
+            Str(w, it.Source);
+            w.Write(it.Pinned);
+            w.Write(it.Uses);
+            Str(w, it.Label);
         }
 
         static void CleanupOrphans(List<ClipItem> items)

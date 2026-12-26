@@ -22,21 +22,24 @@ namespace SmartClipboard
         string title = "";
         int count = -1, hover = -1;
         Shelves shown = Shelves.Starred, active;
-        bool sortShown = true, mostUsed;
+        bool sortShown = true, mostUsed, pins;
+        string noun = "item";
 
         public StackBar() { Motion.Add(this); }
 
-        public void SetTitle(string text, Shelves shelves, bool canSort)
+        public void SetTitle(string text, Shelves shelves, bool canSort, bool starMeansPinned)
         {
+            pins = starMeansPinned;
             shown = shelves;
             sortShown = canSort;
             if (text != title) { title = text; drop.Value = 0; drop.Target = 1; Motion.Wake(); if (!Motion.Enabled) drop.Snap(1); }
             Invalidate();
         }
 
-        public void SetCount(int value)
+        public void SetCount(int value, string what = "item")
         {
-            if (value == count) return;
+            if (value == count && what == noun) return;
+            noun = what;
             count = value;
             bump.Velocity += 6f;
             Motion.Wake();
@@ -74,7 +77,7 @@ namespace SmartClipboard
             switch (part)
             {
                 case CountPart: return "Items kept in history. Click to change the limit";
-                case StarPart: return sortShown ? "Pinned" : "Favorites";
+                case StarPart: return pins ? "Pinned" : "Favorites";
                 case RecentPart: return "Recently used";
                 case CustomPart: return "Added by you";
                 case SortPart: return mostUsed ? "Sorted by most used" : "Sorted by recent";
@@ -146,7 +149,7 @@ namespace SmartClipboard
 
             if (count >= 0)
             {
-                string full = count == 1 ? "1 item" : count + " items", text = full;
+                string full = count + " " + noun + (count == 1 ? "" : "s"), text = full;
                 float w = Gfx.FreeSize(g, text, Fonts.Shape).Width + S(18);
                 if (left + w > x) { text = count.ToString(); w = Gfx.FreeSize(g, text, Fonts.Shape).Width + S(16); }
                 if (left + w <= x)

@@ -1,3 +1,12 @@
+# SNAG 2.2.0
+
+- **Folders**: the Clips tab switches between Latest and Folders. File clips by dragging, from the item menu or with `Ctrl+S`, and drop text or files in from other apps.
+- **Secret folders**: masked on screen and kept out of clipboard history.
+- **Encrypted**: folders are stored apart from the history and encrypted for your Windows account.
+- **Animated 3D folders** that tilt, open, catch what you drop and can be reordered.
+
+---
+
 # SNAG 2.1.1
 
 - **Smooth GIFs**: frames are decoded and scaled in the background and each GIF plays at its own speed. Before, every GIF in the library was decoded on the UI thread, including the ones off screen.

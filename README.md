@@ -9,10 +9,13 @@ A fast, local-first Windows clipboard manager and creative picker that stays ope
 | | |
 | --- | --- |
 | ![Clipboard History](screenshots/clips.png)<br>Clipboard history as springy cards, with smart type detection, labels, pins, multi-select, and filters. | ![Full-Color Emojis](screenshots/emojis.png)<br>All 1,923 Unicode 16.0 emojis & 270 flags in full Direct2D color with monochrome category tabs. |
+| ![Folders](screenshots/folders.png)<br>Saved clips in animated 3D folders, including a secret one for passwords. | |
 | ![Kaomoji & Symbols](screenshots/kaomoji.png)<br>Searchable kaomojis, decor, symbols, and 25 live Fancy Text styles with favorites & custom items. | ![Fluent Settings](screenshots/settings.png)<br>Custom-themed Windows 11 Settings with 6 organized pages, live accent theming, and one-click `Win+V` replacement. |
 
 ## Features
 
+- **Folders**: Switch the Clips tab between **Latest** and **Folders** (`Ctrl+L`). Save a clip by dragging it onto a folder in the tray that rises while you drag, from its menu, or with `Ctrl+S`. Folders are 3D, tilt toward the pointer, open on hover, swallow what you drop and can be dragged into any order. Saved copies are never trimmed or cleared with the history.
+- **Secret folders**: For passwords and keys. Contents show as dots, clips are moved in rather than copied, and copying or pasting them stays out of clipboard history. All folders are encrypted on disk with your Windows account, so anyone signed in as you can still open them; it is not a password manager.
 - **Replace Windows `Win+V` (and Revert anytime)**: One click in **Settings → System & Privacy** gives `Win+V` to SNAG straight away, with no admin rights. Restarting Explorer (there is a button for it) or signing back in then turns the Windows panel off completely, even over administrator windows and while SNAG is closed. **Revert** gives it back; do that before deleting SNAG.
 - **Animated 3D UI, drawn in code**: The tabs, blobs and spinning jack are solids shaded by a small software renderer, with no image assets or GPU. They tilt toward the pointer, squash when pressed and throw confetti when you copy. The clock stops when nothing moves, and hiding the window frees every rendered shape. Turn it off in **Settings → Appearance → Animations**; Windows' reduced-animation setting is respected too.
 - **Made for big windows too**: Enlarge it (or double-click the title bar) and cards flow into columns, search moves up beside the logo, and tabs, buttons, emojis and GIFs grow with the window. Arrow keys move through the grid.
