@@ -229,7 +229,7 @@ namespace SmartClipboard
             Palette = "\uE790", Info = "\uE946", History = "\uE81C", Shield = "\uEA18",
             Filter = "\uE71C", ChevronDown = "\uE70D", ChevronLeft = "\uE76B", ChevronRight = "\uE76C", Emoji = "\uE76E", Star = "\uE734", Globe = "\uE774",
             StarFilled = "\uE735", More = "\uE712", Open = "\uE8A7", Send = "\uE724", Terminal = "\uE756", App = "\uECAA",
-            Lock = "\uE72E", Maximize = "\uE922", Restore = "\uE923", Enter = "\uE751";
+            Lock = "\uE72E", NewFolder = "\uE8F4", Maximize = "\uE922", Restore = "\uE923", Enter = "\uE751";
 
         /// <summary>Single-color stand-in for the app an item was copied from.</summary>
         public static string ForSource(string app)
