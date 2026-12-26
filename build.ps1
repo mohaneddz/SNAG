@@ -32,7 +32,7 @@ $cscArgs = @(
     "/resource:$(Join-Path $root 'assets\emojis.tsv'),SmartClipboard.emojis.tsv",
     "/resource:$(Join-Path $root 'assets\snag-primary.png'),SmartClipboard.snag-primary.png",
     "/resource:$(Join-Path $root 'assets\snag-accent.png'),SmartClipboard.snag-accent.png",
-    '/reference:System.dll', '/reference:System.Core.dll', '/reference:System.Drawing.dll', '/reference:System.Windows.Forms.dll'
+    '/reference:System.dll', '/reference:System.Core.dll', '/reference:System.Drawing.dll', '/reference:System.Windows.Forms.dll', '/reference:System.Security.dll'
 ) + $sources
 
 & $csc @cscArgs
