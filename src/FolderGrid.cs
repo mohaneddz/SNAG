@@ -82,10 +82,10 @@ namespace SmartClipboard
                     if (Motion.Running && Motion.Enabled) { t.Show.Value = 0f; t.Delay = 0.05f; }
                 }
                 t.Folder = f;
-                t.Vanishing = false;
                 t.Show.Target = 1;
                 tiles.Add(t);
             }
+            if (vanishing != null && !tiles.Contains(vanishing)) FinishVanishing();
             if (focused != null && !tiles.Contains(focused)) focused = null;
             hover = pressed = dragged = dropTarget = null;
             Arrange();
@@ -268,16 +268,18 @@ namespace SmartClipboard
                 }
             }
 
-            if (vanishing != null && vanishing.Show.Value < 0.06f)
-            {
-                Action done = vanished;
-                known.Remove(vanishing.Folder.Id);
-                vanishing = null;
-                vanished = null;
-                done();
-            }
+            if (vanishing != null && vanishing.Show.Value < 0.06f) FinishVanishing();
             if (moving || Motion.AmbientFrame) Invalidate();
             return moving;
+        }
+
+        void FinishVanishing()
+        {
+            Action done = vanished;
+            known.Remove(vanishing.Folder.Id);
+            vanishing = null;
+            vanished = null;
+            done();
         }
 
         static float Clamp(float v) { return Math.Max(-1f, Math.Min(1f, v)); }
@@ -288,7 +290,7 @@ namespace SmartClipboard
             confetti.Clear();
             hover = pressed = dragged = dropTarget = opening = null;
             scroll = targetScroll;
-            if (vanishing != null) { Action done = vanished; vanishing = null; vanished = null; done(); }
+            if (vanishing != null) FinishVanishing();
             foreach (Tile t in tiles)
             {
                 t.Open.Snap(0); t.Lift.Snap(0); t.Yaw.Snap(0); t.Pitch.Snap(0); t.Pop.Snap(0); t.Show.Snap(1);

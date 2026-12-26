@@ -1862,7 +1862,8 @@ namespace SmartClipboard
                         var tg = KeyboardTargets();
                         if (tg.Count > 0)
                         {
-                            if (tg.All(x => x.HasPaths)) CopyPaths(tg, null);
+                            if (tg.Any(x => x.Secret)) CopyOnly(tg);
+                            else if (tg.All(x => x.HasPaths)) CopyPaths(tg, null);
                             else CopyTextValue(string.Join(settings.SeparatorText, tg.Where(x => x.Kind == ClipKind.Text).Select(x => x.Text).ToArray()), "Copied plain text");
                             return true;
                         }

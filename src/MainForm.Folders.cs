@@ -167,12 +167,10 @@ namespace SmartClipboard
             if (MessageBox.Show(this, "Delete the folder \"" + folder.Name + "\"" + (n == 0 ? "?" : " and the " + (n == 1 ? "item" : n + " items") + " in it? This can't be undone."),
                     "SNAG", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK)
                 return;
-            grid.Vanish(folder, () =>
-            {
-                store.Delete(folder);
-                SaveFolders();
-                BeginInvoke((MethodInvoker)delegate { RefreshActiveView(true); });
-            });
+            // Deleted at once; the animation is only for show and may be cut short by a redraw.
+            store.Delete(folder);
+            SaveFolders();
+            grid.Vanish(folder, () => BeginInvoke((MethodInvoker)delegate { RefreshActiveView(true); }));
         }
 
         void MoveFolder(SavedFolder folder, int to)
