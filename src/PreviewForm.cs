@@ -267,8 +267,9 @@ namespace SmartClipboard
         AppMode extraMode;
         ExtraItem extra;
         GifEntry gif;
+        GifPlayer player;
         Rectangle anchor, host;
-        readonly Timer animTimer = new Timer { Interval = 75 };
+        readonly Timer animTimer = new Timer { Interval = 15 };
         Font bigSymbolFont, bigScriptFont, bigKaomojiFont, bigFancyFont;
 
         static int S(int v) { return Theme.S(v); }
@@ -281,12 +282,7 @@ namespace SmartClipboard
             TopMost = true;
             DoubleBuffered = true;
             IntPtr h = Handle;
-            animTimer.Tick += (s, e) =>
-            {
-                if (!Visible || gif == null || gif.PreviewImage == null) { animTimer.Stop(); return; }
-                try { ImageAnimator.UpdateFrames(gif.PreviewImage); } catch { }
-                Invalidate();
-            };
+            animTimer.Tick += (s, e) => { if (player != null && player.Advance(GifBody.Size)) Invalidate(); };
         }
 
         protected override CreateParams CreateParams
@@ -319,7 +315,7 @@ namespace SmartClipboard
         {
             if (it == null) { HideZoom(); return; }
             gif = null;
-            animTimer.Stop();
+            StopPlayer();
             extraMode = mode;
             extra = it;
             anchor = anchorScreen;
@@ -343,22 +339,40 @@ namespace SmartClipboard
             host = hostBounds;
             Native.SetDwm(Handle, Native.DWMWA_BORDER_COLOR, Theme.ColorRef(Theme.Current.Accent));
             Size sz = new Size(S(320), S(260));
-            if (gif.PreviewImage != null && gif.PreviewImage.Width > 0 && gif.PreviewImage.Height > 0)
+            StopPlayer();
+            if (entry.Player != null)
             {
-                double k = Math.Min(S(360) / (double)gif.PreviewImage.Width, S(300) / (double)gif.PreviewImage.Height);
-                int w = Math.Max(S(200), (int)Math.Round(gif.PreviewImage.Width * k));
-                int h = Math.Max(S(150), (int)Math.Round(gif.PreviewImage.Height * k));
+                Size natural = entry.Player.NaturalSize;
+                double k = Math.Min(S(360) / (double)natural.Width, S(300) / (double)natural.Height);
+                int w = Math.Max(S(200), (int)Math.Round(natural.Width * k));
+                int h = Math.Max(S(150), (int)Math.Round(natural.Height * k));
                 sz = new Size(w + S(24), h + S(52));
             }
             PlaceOutside(sz);
             if (!Visible) Show();
-            if (gif.Animating) animTimer.Start();
+            if (entry.Player != null)
+            {
+                // A player of its own, because this one runs at a different size
+                try { player = new GifPlayer(entry.ReadBytes(), Theme.Current.SmallRadius, false, Theme.Current.Surface); }
+                catch (Exception ex) { Program.Log(ex); }
+                animTimer.Start();
+            }
             Invalidate();
         }
 
-        public void HideZoom()
+        void StopPlayer()
         {
             animTimer.Stop();
+            if (player != null) player.Dispose();
+            player = null;
+        }
+
+        /// <summary>Where the enlarged item goes, above the caption.</summary>
+        Rectangle GifBody { get { return new Rectangle(S(14), S(14), Width - S(28), Height - S(28) - S(30)); } }
+
+        public void HideZoom()
+        {
+            StopPlayer();
             extra = null;
             gif = null;
             if (Visible) Hide();
@@ -393,19 +407,13 @@ namespace SmartClipboard
 
             int pad = S(14);
             int footerH = S(30);
-            var body = new Rectangle(pad, pad, Width - pad * 2, Height - pad * 2 - footerH);
+            Rectangle body = GifBody;
             var foot = new Rectangle(pad, Height - pad - footerH + S(6), Width - pad * 2, footerH - S(4));
 
             if (gif != null)
             {
-                if (gif.PreviewImage != null)
-                {
-                    try { Gfx.DrawImage(g, gif.PreviewImage, body, t.SmallRadius, false, null); } catch { }
-                }
-                else
-                {
-                    TextRenderer.DrawText(g, "Loading GIF…", Fonts.Ui, body, t.SubText, Gfx.Center);
-                }
+                if (player == null) TextRenderer.DrawText(g, "Loading GIF…", Fonts.Ui, body, t.SubText, Gfx.Center);
+                else if (player.Frame != null) g.DrawImage(player.Frame, body);
                 using (var p = new Pen(t.Border)) g.DrawLine(p, pad, foot.Top - S(4), Width - pad, foot.Top - S(4));
                 TextRenderer.DrawText(g, gif.Title ?? "GIF", Fonts.UiSmall, foot, t.SubText, Gfx.Center);
                 return;
@@ -446,6 +454,7 @@ namespace SmartClipboard
         {
             if (disposing)
             {
+                StopPlayer();
                 animTimer.Dispose();
                 if (bigScriptFont != null) bigScriptFont.Dispose();
                 if (bigSymbolFont != null) bigSymbolFont.Dispose();

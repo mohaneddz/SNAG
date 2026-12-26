@@ -24,7 +24,7 @@ $exe = Join-Path $bin 'SNAG.exe'
 $sources = Get-ChildItem (Join-Path $root 'src') -Filter *.cs | ForEach-Object FullName
 
 $cscArgs = @(
-    '/nologo', '/target:winexe', '/optimize+', '/platform:anycpu', '/utf8output', '/codepage:65001',
+    '/nologo', '/target:winexe', '/optimize+', '/unsafe+', '/platform:anycpu', '/utf8output', '/codepage:65001',
     "/out:$exe",
     "/win32icon:$icon",
     "/win32manifest:$(Join-Path $root 'assets\app.manifest')",

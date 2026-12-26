@@ -22,7 +22,7 @@ A fast, local-first Windows clipboard manager and creative picker that stays ope
 - **6 Modes**: Switch between **Clips**, **Emoji**, **Kaomoji**, **Symbols**, **GIFs**, and **Fancy Text** (`Ctrl+Tab`).
 - **Full-Color Unicode 16.0 Emojis & All 270 Flags**: Hardware-accelerated Direct2D/DirectWrite color emoji rendering + locally cached real country flag PNGs.
 - **345 Kaomojis, 335 Symbols & 25 Fancy Text Styles**: Searchable catalogs with monochrome category tabs, section separators, persistent **Favorites** (middle-click or right-click), and **Custom user items** (`+` / `Ctrl+N`).
-- **GIFs Picker**: Animated GIF grid with an offline local GIF library plus optional online search via **KLIPY** or **GIPHY**.
+- **GIFs Picker**: Smooth animated GIF grid, decoded in the background, with an offline local GIF library plus optional online search via **KLIPY** or **GIPHY**.
 - **Superscript & Subscript**: Type anything in **Fancy** and pick *Superscript*, *Subscript* or *Formula* (`x^2` → x², `H_2O` → H₂O, `e^{-x}` → e⁻ˣ), or grab single characters from **Symbols**.
 - **Instagram-Style Hold-to-Zoom**: Hold left-click on any clipboard item, emoji, kaomoji, symbol, fancy style, or GIF to preview it enlarged outside the window; glide to preview neighbors, release to close without pasting.
 - **Themes**: Built-in palettes (`SNAG Pop`, `System`, `Dark`, `Light`, `Midnight`, `Nord`, `Dracula`, `Warm Paper`), dynamic accent-colored vector SNAG logo (header, settings, and tray icon), custom thin scrollbars, pill toggle switches, and unified accent palette.

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -20,17 +21,34 @@ namespace SmartClipboard
         public string FullUrl;
         public string LocalPath;
         public bool IsLocal;
-        public Image PreviewImage;
-        public bool Loading;
-        public bool Animating;
+        public bool Loading, Failed, Disposed;
+        /// <summary>Only exists while the GIF is on or near the screen.</summary>
+        public GifPlayer Player;
+        byte[] downloaded;
+
+        /// <summary>The GIF file itself. Local ones are read again each time; downloads are kept.</summary>
+        public byte[] ReadBytes()
+        {
+            if (IsLocal) return File.ReadAllBytes(LocalPath);
+            if (downloaded != null) return downloaded;
+            ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls12;
+            using (var wc = new WebClient())
+            {
+                wc.Headers[HttpRequestHeader.UserAgent] = "SmartClipboard/1.0";
+                return downloaded = wc.DownloadData(PreviewUrl);
+            }
+        }
+
+        public void ReleasePlayer()
+        {
+            if (Player != null) Player.Dispose();
+            Player = null;
+        }
 
         public void Dispose()
         {
-            if (PreviewImage != null)
-            {
-                try { PreviewImage.Dispose(); } catch { }
-                PreviewImage = null;
-            }
+            Disposed = true;
+            ReleasePlayer();
         }
     }
 
@@ -49,7 +67,7 @@ namespace SmartClipboard
 
         readonly AppSettings settings;
         readonly List<GifEntry> entries = new List<GifEntry>();
-        readonly Timer animTimer = new Timer { Interval = 85 };
+        readonly Timer animTimer = new Timer { Interval = 15 };
         readonly Timer searchDebounce = new Timer { Interval = 450 };
 
         string pendingQuery = "";
@@ -83,20 +101,7 @@ namespace SmartClipboard
             this.settings = settings;
             Toast = new Toast(this);
             Cursor = Cursors.Default;
-            animTimer.Tick += (s, e) =>
-            {
-                if (!Visible || entries.Count == 0) return;
-                bool any = false;
-                for (int i = 0; i < entries.Count; i++)
-                {
-                    if (entries[i].Animating && entries[i].PreviewImage != null) { any = true; break; }
-                }
-                if (any)
-                {
-                    try { ImageAnimator.UpdateFrames(); } catch { }
-                    Invalidate(new Rectangle(0, TopBarHeight, Width, Math.Max(0, Height - TopBarHeight)));
-                }
-            };
+            animTimer.Tick += (s, e) => AdvanceFrames();
             searchDebounce.Tick += (s, e) =>
             {
                 searchDebounce.Stop();
@@ -114,10 +119,34 @@ namespace SmartClipboard
             };
         }
 
+        /// <summary>Plays GIFs only while they can be seen; leaving the tab or hiding the window frees them.</summary>
         public void SetActive(bool active)
         {
-            if (active) animTimer.Start();
-            else animTimer.Stop();
+            animTimer.Enabled = active;
+            if (!active) foreach (GifEntry e in entries) e.ReleasePlayer();
+        }
+
+        void AdvanceFrames()
+        {
+            if (!Visible) return;
+            int top = TopBarHeight, margin = (Height - top) / 2;
+            var size = new Size(cellW, cellH);
+            for (int i = 0; i < entries.Count; i++)
+            {
+                GifEntry e = entries[i];
+                Rectangle r = CellRect(i);
+                bool seen = r.Bottom > top && r.Top < Height, near = r.Bottom > top - margin && r.Top < Height + margin;
+                if (!near)
+                {
+                    if (r.Bottom < top - margin * 2 || r.Top > Height + margin * 2) e.ReleasePlayer();
+                    continue;
+                }
+                if (e.Player == null) { LoadPlayer(e); continue; }
+                if (!seen && e.Player.Frame != null) continue; // first frame is ready for when it scrolls in
+                if (!e.Player.Advance(size) || !seen) continue;
+                Invalidate(Rectangle.Intersect(r, new Rectangle(0, top, Width, Height - top)));
+                Update(); // one cell at a time: Windows would merge several into one area and every GIF inside it would be redrawn
+            }
         }
 
         public void RefreshGifs(string query, FilterState filter, bool immediate)
@@ -199,7 +228,6 @@ namespace SmartClipboard
                     ? new GifEntry { Title = title, PreviewUrl = key, FullUrl = key, IsLocal = false }
                     : new GifEntry { Title = title, LocalPath = key, IsLocal = true };
                 entries.Add(entry);
-                QueuePreviewLoad(entry, requestVersion);
             }
         }
 
@@ -216,7 +244,6 @@ namespace SmartClipboard
                     if (!string.IsNullOrEmpty(query) && name.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0) continue;
                     var entry = new GifEntry { Title = name, LocalPath = f, IsLocal = true };
                     entries.Add(entry);
-                    QueuePreviewLoad(entry, requestVersion);
                 }
             }
             catch { }
@@ -259,7 +286,6 @@ namespace SmartClipboard
                         foreach (var e in fetched)
                         {
                             entries.Add(e);
-                            QueuePreviewLoad(e, ver);
                         }
                         statusMsg = entries.Count == 0 ? "No GIFs found for \"" + query + "\"" : "";
                     }
@@ -320,58 +346,29 @@ namespace SmartClipboard
             return list;
         }
 
-        void QueuePreviewLoad(GifEntry entry, int ver)
+        void LoadPlayer(GifEntry entry)
         {
-            if (entry.Loading || entry.PreviewImage != null) return;
+            if (entry.Loading || entry.Failed) return;
             entry.Loading = true;
+            int radius = S(13);
+            Color backdrop = Theme.Current.Surface;
             ThreadPool.QueueUserWorkItem(_ =>
             {
-                Image img = null;
-                try
-                {
-                    byte[] data = null;
-                    if (entry.IsLocal && File.Exists(entry.LocalPath))
-                    {
-                        data = File.ReadAllBytes(entry.LocalPath);
-                    }
-                    else if (!string.IsNullOrEmpty(entry.PreviewUrl))
-                    {
-                        ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls12;
-                        using (var wc = new WebClient())
-                        {
-                            wc.Headers[HttpRequestHeader.UserAgent] = "SmartClipboard/1.0";
-                            data = wc.DownloadData(entry.PreviewUrl);
-                        }
-                    }
-                    if (data != null && data.Length > 0)
-                    {
-                        // Keep stream alive for animated GIF frames
-                        var ms = new MemoryStream(data);
-                        img = Image.FromStream(ms);
-                    }
-                }
-                catch { img = null; }
-
+                GifPlayer player = null;
+                try { player = new GifPlayer(entry.ReadBytes(), radius, true, backdrop); }
+                catch (Exception ex) { Program.Log(ex); }
                 try
                 {
                     BeginInvoke((MethodInvoker)delegate
                     {
-                        if (ver != requestVersion || IsDisposed)
-                        {
-                            if (img != null) img.Dispose();
-                            return;
-                        }
                         entry.Loading = false;
-                        entry.PreviewImage = img;
-                        if (img != null && ImageAnimator.CanAnimate(img))
-                        {
-                            entry.Animating = true;
-                            try { ImageAnimator.Animate(img, delegate { }); } catch { }
-                        }
-                        Invalidate();
+                        entry.Failed = player == null;
+                        if (player != null && (entry.Disposed || IsDisposed || !animTimer.Enabled)) player.Dispose();
+                        else entry.Player = player;
+                        if (entry.Failed) Invalidate();
                     });
                 }
-                catch { if (img != null) img.Dispose(); }
+                catch (InvalidOperationException) { if (player != null) player.Dispose(); } // the window closed meanwhile
             });
         }
 
@@ -625,7 +622,7 @@ namespace SmartClipboard
         {
             base.OnMouseWheel(e);
             if (maxScroll <= 0) return;
-            int delta = -e.Delta / 120 * S(60);
+            int delta = (int)Math.Round(-e.Delta / 120f * S(60)); // touchpads send fractions of a notch
             int next = Math.Max(0, Math.Min(maxScroll, scrollY + delta));
             if (next != scrollY) { scrollY = next; Invalidate(); }
         }
@@ -754,22 +751,22 @@ namespace SmartClipboard
             {
                 var st = g.Save();
                 g.SetClip(new Rectangle(0, viewTop, Width, viewH));
+                g.InterpolationMode = InterpolationMode.NearestNeighbor; // frames already have the size of a cell
+                g.PixelOffsetMode = PixelOffsetMode.Half;
 
                 for (int i = 0; i < entries.Count; i++)
                 {
                     Rectangle r = CellRect(i);
-                    if (r.Bottom < viewTop || r.Top > viewTop + viewH) continue;
+                    if (r.Bottom < viewTop || r.Top > viewTop + viewH || !r.IntersectsWith(e.ClipRectangle)) continue;
                     bool hov = i == hoverIndex;
                     GifEntry ge = entries[i];
 
-                    Gfx.FillRound(g, t.Surface, r, S(13));
-                    if (ge.PreviewImage != null)
-                    {
-                        try { Gfx.DrawImage(g, ge.PreviewImage, r, S(13), true, null); } catch { }
-                    }
+                    Bitmap frame = ge.Player != null ? ge.Player.Frame : null;
+                    if (frame != null) g.DrawImage(frame, r);
                     else
                     {
-                        TextRenderer.DrawText(g, ge.Loading ? "Loading…" : "GIF", Fonts.UiSmall, r, t.SubText, Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
+                        Gfx.FillRound(g, t.Surface, r, S(13));
+                        TextRenderer.DrawText(g, ge.Failed ? "Can't open this GIF" : "Loading…", Fonts.UiSmall, r, t.SubText, Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
                     }
                     if (hov) Gfx.DrawRound(g, t.Accent, r, S(13), 3f * Theme.Scale);
                     else if (t.ShowCardBorders) Gfx.DrawRound(g, t.Border, r, S(13), 1f);
@@ -778,13 +775,13 @@ namespace SmartClipboard
                     {
                         var badge = new Rectangle(r.X + S(5), r.Bottom - S(20), Math.Min(r.Width - S(10), S(48)), S(16));
                         Gfx.FillRound(g, Color.FromArgb(195, t.HeaderBg), badge, S(4));
-                        TextRenderer.DrawText(g, "LOCAL", Fonts.UiSmall, badge, t.Text, Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
+                        Gfx.FreeText(g, "LOCAL", Fonts.UiSmall, t.Text, badge.X + badge.Width / 2f, badge.Y + badge.Height / 2f);
                     }
                     if (ExtrasData.IsFavorite("gif", GifFavKey(ge)))
                     {
                         var sb = new Rectangle(r.Right - S(22), r.Y + S(5), S(17), S(17));
                         Gfx.FillRound(g, Color.FromArgb(195, t.HeaderBg), sb, S(4));
-                        TextRenderer.DrawText(g, "★", Fonts.UiSmall, sb, t.Accent, Gfx.Center | TextFormatFlags.PreserveGraphicsClipping);
+                        Gfx.FreeText(g, "★", Fonts.UiSmall, t.Accent, sb.X + sb.Width / 2f, sb.Y + sb.Height / 2f);
                     }
                 }
 
@@ -794,11 +791,14 @@ namespace SmartClipboard
             }
 
             // Top action strip (opaque background prevents any scroll bleed)
-            using (var bg = new SolidBrush(t.Bg)) g.FillRectangle(bg, 0, 0, Width, TopBarHeight);
-            DrawActionBtn(g, btnAddR, "+ Add GIF", hoverBtn == 0, false);
-            DrawActionBtn(g, btnFolderR, "GIFs folder", hoverBtn == 1, false);
-            bool hasKey = !string.IsNullOrWhiteSpace(settings.GifApiKey);
-            DrawActionBtn(g, btnApiR, hasKey ? (settings.GifProvider + " API") : "Set GIF API", hoverBtn == 2, !hasKey);
+            if (e.ClipRectangle.Top < viewTop)
+            {
+                using (var bg = new SolidBrush(t.Bg)) g.FillRectangle(bg, 0, 0, Width, TopBarHeight);
+                DrawActionBtn(g, btnAddR, "+ Add GIF", hoverBtn == 0, false);
+                DrawActionBtn(g, btnFolderR, "GIFs folder", hoverBtn == 1, false);
+                bool hasKey = !string.IsNullOrWhiteSpace(settings.GifApiKey);
+                DrawActionBtn(g, btnApiR, hasKey ? (settings.GifProvider + " API") : "Set GIF API", hoverBtn == 2, !hasKey);
+            }
 
             Toast.Paint(g, t, 0);
         }

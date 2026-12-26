@@ -1,3 +1,11 @@
+# SNAG 2.1.1
+
+- **Smooth GIFs**: frames are decoded and scaled in the background and each GIF plays at its own speed. Before, every GIF in the library was decoded on the UI thread, including the ones off screen.
+- **Less memory**: only GIFs on or near the screen are loaded, and hiding the window frees them.
+- **Fixed** touchpad scrolling in the GIF grid.
+
+---
+
 # SNAG 2.1.0
 
 - **Multi-select filters** for clips, emojis, kaomojis, symbols and GIFs. Click categories to add or remove them, right-click for only one. The dropdown stays open while you tick.
