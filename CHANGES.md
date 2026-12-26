@@ -1,3 +1,13 @@
+# SNAG 2.3.0
+
+- **Folders inside folders**, with a Move folder to menu. A folder inside a secret one is secret too.
+- **New item and New folder buttons** inside an open folder (`Ctrl+N`, `Ctrl+Shift+N`).
+- **Theme color** is now the default for new folders. Folders you already have keep their color until you edit them.
+- **Folder icons**: pick a built-in one or type your own emoji or letters.
+- **Fixed** the + button on the Folders page adding a clip instead of a folder.
+
+---
+
 # SNAG 2.2.0
 
 - **Folders**: the Clips tab switches between Latest and Folders. File clips by dragging, from the item menu or with `Ctrl+S`, and drop text or files in from other apps.
